@@ -1,0 +1,23 @@
+TÚI CÀN KHÔN v0.4 — ASSET GUIDE
+Nguồn: assets(1).zip do người dùng cung cấp.
+
+- maps/: bản đồ chiến thuật Thanh Vân.
+- Locations/Scenes/: 6 ảnh cảnh đã cắt từ atlas 2x3.
+- Locations/Landmarks/: 9 ảnh địa danh đã cắt từ atlas 3x3.
+- Items/Atlas/: 36 icon đã cắt từ atlas 6x6.
+- npc/Portraits/: 30 chân dung NPC đã cắt từ atlas 5x6.
+- monsters/Portraits/: 16 chân dung yêu thú đã cắt từ atlas 4x4.
+- monsters/BattleSprites/: 16 ô hình chiến đấu đã cắt từ atlas 4x4.
+- mc/face và mc/body/: 16 chân dung và 16 ảnh toàn thân MC.
+- mc/MapSprites và npc/MapSprites/: sprite bản đồ đã tách từ atlas 4x4.
+
+Game dùng trực tiếp bản đồ, chân dung MC, chân dung yêu thú, cảnh địa điểm và icon vật phẩm.
+Các file JS/CSS gốc trong ZIP không được nạp vì thuộc kiến trúc game khác.
+
+- fonts/: Noto Sans và Noto Serif Display đóng gói nội bộ, dùng offline; giấy phép OFL đi kèm.
+
+Phân loại npc/MapSprites: npc-map-00..07 là sprite toàn thân tu sĩ/người; npc-map-08..11 là yêu thú; npc-map-12..15 là linh vật/đạo cụ/địa điểm. Game không được dùng chỉ số 08..15 làm hình tu sĩ. Chân dung npc/Portraits có thứ tự riêng, không dùng cùng chỉ số như MapSprites nếu chưa đối chiếu.
+
+- v0.5.10: item scoring estimates effective combat output, energy demand/supply, healing, shields, control and occupied-cell cost; AI acquisition and auto-pack share this score.
+- v0.5.10: synergy panel shows the exact adjacent item pair, effect and grid coordinates; selecting an item highlights active neighbors.
+- v0.5.10: combat arena background URLs use Assets/backgrounds/ for correct document-relative loading.

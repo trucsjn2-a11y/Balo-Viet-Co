@@ -1,0 +1,16 @@
+{
+  "name": "Dấu Thiêng – Bốn miền đất Việt",
+  "short_name": "Dấu Thiêng",
+  "description": "Xếp hành trang, tìm lại bốn dấu thiêng, bảo vệ bốn miền đất Việt trong một chuyến đi giả tưởng.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#18221f",
+  "theme_color": "#17221f",
+  "icons": [
+    {
+      "src": "Assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

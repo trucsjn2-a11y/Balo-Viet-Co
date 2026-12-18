@@ -1,0 +1,37 @@
+Thánh Gióng 0
+first 150 111 10
+late 140 57 17
+rival 125 55 18
+boss 0 0 20
+routes 20 20
+Lạc Long Quân 0
+first 150 92 5
+late 150 82 7
+rival 149 56 7
+boss 0 0 14
+routes 20 20
+Mẫu Liễu Hạnh 0
+first 150 114 6
+late 150 86 9
+rival 148 52 10
+boss 0 0 18
+routes 20 20
+Sơn Tinh 0
+first 150 127 15
+late 120 62 33
+rival 125 74 44
+boss 0 0 32
+routes 20 18
+Thủy Tinh 0
+first 150 104 8
+late 150 80 12
+rival 150 83 13
+boss 0 0 28
+routes 20 20
+Chử Đồng Tử 0
+first 150 80 5
+late 150 48 8
+rival 125 37 8
+boss 0 0 10
+routes 20 18
+OK 67 items 34 recipes

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#1a1410">
+<title>Dấu Thiêng – Bốn miền đất Việt v5.5.0</title><link rel="icon" href="Assets/icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="Assets/style.css">
+</head>
+<body class="bp-app" data-scene="map">
+<div class="paper-grain"></div>
+
+<!-- ULTRA-SLIM TOP BAR (42px) -->
+<header class="bp-hud">
+  <div class="hud-left">
+    <span class="hud-brand">✺ <b>DẤU THIÊNG</b></span>
+    <span class="hud-pill floor-pill" title="Tầng & Tiến trình"><b id="progress-label">T1 · 0 / 5</b></span>
+    <span class="hud-pill" id="realm-title">Hồ Tây</span>
+    <span class="hud-pill gold-pill" title="Đồng">◆ <b id="gold-label">35</b></span>
+    <span class="hud-pill jade-pill" title="Điểm tài">✧ <b id="dao-label">0</b></span>
+    <span id="floor-mod-tag" class="floor-mod-tag" hidden></span>
+  </div>
+
+  <div class="hud-right">
+    <button type="button" class="hud-btn" id="toggle-map-btn" title="Xem Bản đồ / Quay lại" aria-label="Xem Bản đồ / Quay lại">🗺 Bản đồ</button>
+    <button type="button" class="hud-btn" id="toggle-bag-btn" title="Mở Túi đồ khi đang ở bản đồ" aria-label="Mở Túi đồ khi đang ở bản đồ">🎒 Túi đồ</button>
+    <button class="hud-btn" id="room-jump" type="button" hidden>Túi ↕</button><span class="hud-divider"></span>
+    <button type="button" class="hud-btn" data-drawer="rivals" hidden style="display:none" id="btn-drawer-rivals" title="Quần hùng tranh đoạt" aria-label="Quần hùng tranh đoạt">👥 <span class="hud-btn-lbl">Quần hùng</span> <span class="tab-pill" id="rivals-count-pill">6</span></button>
+    <button type="button" class="hud-btn" data-drawer="synergy" id="btn-drawer-synergy" title="Ghép đồ & Công thức" aria-label="Ghép đồ & Công thức">✦ <span class="hud-btn-lbl">Ghép đồ</span> <span class="tab-pill" id="fuse-count-pill">0</span></button>
+    <button type="button" class="hud-btn" data-drawer="dao" id="btn-drawer-dao" title="Rèn luyện & Sân võ" aria-label="Rèn luyện & Sân võ">✦ <span class="hud-btn-lbl">Rèn luyện</span></button>
+    <button type="button" class="hud-btn audio-hud-btn" id="hud-sound-btn" title="Bật/Tắt Âm thanh hiệu ứng" aria-label="Âm thanh" aria-pressed="true">🔊</button>
+    <button type="button" class="hud-btn audio-hud-btn" id="hud-music-btn" title="Bật/Tắt Nhạc nền ngũ cung" aria-label="Nhạc nền" aria-pressed="true">🎵</button>
+    <button type="button" class="hud-btn" id="codex-btn" title="Sổ tay trang bị và túi" aria-label="Sổ tay trang bị và túi">📖</button>
+    <button type="button" class="hud-btn" data-drawer="system" id="btn-drawer-system" title="Hệ thống & Cài đặt" aria-label="Hệ thống & Cài đặt">⚙</button>
+  </div>
+</header>
+
+<!-- FULL-SCREEN CONTEXTUAL GAME STAGE (NO PERMANENT 2-PANEL CLUTTER!) -->
+<main class="bp-stage" id="main-grid">
+
+  <!-- SCENE 1: FULL-SCREEN WORLD MAP (100% viewport when on map) -->
+  <section class="bp-map-scene map-panel" id="map-scene">
+    <div class="map-viewport bp-map-viewport">
+      <div id="world-map" class="world-map" role="group" aria-label="Bản đồ chiến thuật"></div>
+      <div class="map-legend sts-map-legend">
+        <span><i class="legend-dot available"></i>Có thể đến</span>
+        <span><i class="legend-dot done"></i>Đã qua</span>
+        <span><i class="legend-dot locked"></i>Chưa mở</span><span class="trail-key">Lối tiếp</span>
+      </div>
+      <div class="map-compass"><span>BẮC</span><b>✥</b></div>
+      <div class="map-scale" id="map-scale">HỒ TÂY</div>
+      <div class="map-quick-dock sts-floating-dock" id="map-quick-dock"></div>
+    </div>
+  </section>
+
+  <!-- SCENE 2 & 3: BACKPACK BATTLES ROOM (SHOP/PREP/REWARD) & BATTLE ARENA -->
+  <section class="bp-play-scene" id="play-scene">
+    <!-- TOP-LEFT (in both Room & Battle): YOUR INVENTORY BAG -->
+    <div class="bp-inventory-zone bag-panel">
+      <div class="bp-ribbon-bar">
+        <span class="bp-ribbon">🎒 Hành trang <small id="bag-size">5 × 4</small></span>
+        <div class="bp-bag-actions">
+          <span id="energy-budget" class="energy-budget"></span>
+          <button class="square-btn" id="rotate-btn" title="Xoay vật phẩm (R)">↻ Xoay</button>
+          <button class="square-btn" id="auto-pack-btn" title="Dồn gọn hành trang">Tự xếp</button>
+          <button class="small-action" id="forge-btn" title="Sổ 34 Công Thức">Công thức</button>
+        </div>
+      </div>
+
+      <div class="bag-grid-wrap bp-bag-wrap">
+        <div id="bag-grid" role="group" class="bag-grid" aria-label="Túi hành trang 5 x 4"></div>
+      </div>
+      <small id="craft-tip"></small><div id="placement-preview" class="placement-preview" hidden></div>
+
+      <!-- BOTTOM-LEFT (Room Scene only — exact Backpack Battles Screenshot 1 layout!) -->
+      <div class="bp-char-dock">
+        <div class="bp-parchment-stats">
+          <div class="parch-title">Người lên đường</div>
+          <div class="parch-row"><span>Tên</span><b class="cultivator-name" id="sect-tag">Thánh Gióng</b></div>
+          <div class="parch-row"><span>Bậc võ</span><b id="rank-tag">Chân đất</b></div>
+          <div class="parch-row"><span>Máu</span><b class="hp-val"><span id="hp-label">100 / 100</span></b></div>
+          <div class="parch-bar"><i id="hp-bar"></i></div>
+          <div class="parch-row"><span>Thể lực</span><b><span id="qi-label">0</span></b></div>
+          <div class="parch-bar qi-bar"><i id="qi-bar"></i></div>
+          <div class="parch-mini-grid">
+            <span>⚔ <b id="atk-stat">14</b></span>
+            <span>🛡 <b id="def-stat">2</b></span>
+            <span>⚡ <b id="crit-stat">5%</b></span>
+          </div>
+          <div class="parch-foot"><span id="journey-label">Chuyến 01</span> · <span id="bag-usage">0/20 ô</span></div>
+        </div>
+        <div class="bp-hero-stand">
+          <img id="room-hero-chibi" src="Assets/mc/MapSprites/mc-map-00.webp" alt="Chibi Thần Tích" draggable="false">
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT SIDE (Room Scene) OR FULL BATTLE OVERLAY (Battle Scene) -->
+    <div class="bp-activity-zone">
+      <section class="activity-panel bp-activity-panel" id="activity-panel">
+        <div class="activity-empty"><div class="activity-stamp">✺</div><div><h2>Sắp xếp hành trang</h2><p>Chọn địa điểm trên bản đồ để bắt đầu hành trình.</p></div></div>
+      </section>
+
+      <!-- COMPACT ITEM INSPECTOR BAR (Room Scene bottom-right) -->
+      <div class="item-detail bp-inspector" id="item-detail">
+        <div class="inspector-head">
+          <b id="item-name">Chưa chọn vật phẩm</b>
+          <div class="detail-actions">
+            <button id="discard-item-btn" class="small-action" disabled>Bán</button>
+            <button id="lock-fuse-btn" class="small-action muted-action" hidden>Khóa ghép</button>
+            <button id="clear-selection-btn" class="small-action muted-action" hidden>Bỏ chọn</button>
+            <button id="cancel-pending-btn" class="small-action muted-action" hidden>Hủy đặt</button>
+          </div>
+        </div>
+        <p id="item-desc">Chạm chọn vật phẩm trong túi để xem chỉ số, công thức ghép hoặc kéo thả để sắp xếp (nhấn R để xoay).</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- OVERLAY DRAWERS (RIVALS / SYNERGY / DAO / SYSTEM) -->
+<div class="drawer-backdrop" id="drawer-backdrop" hidden>
+  <div class="drawer-card" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2 id="drawer-title">Bảng phụ</h2>
+      <button type="button" class="drawer-close" id="drawer-close" aria-label="Đóng">×</button>
+    </div>
+    <div class="drawer-body">
+      <section class="drawer-pane" data-drawer-pane="rivals" id="rival-panel" hidden></section>
+
+      <section class="drawer-pane" data-drawer-pane="synergy" hidden>
+        <div class="synergy-box">
+          <div class="synergy-head"><span class="eyebrow">SẴN SÀNG GHÉP SAU TRẬN</span><b id="synergy-total">0 cặp chờ</b></div>
+          <div id="synergy-list" class="synergy-list"><span class="no-synergy">Đặt 2 nguyên liệu đúng công thức sát cạnh nhau — thắng 1 trận sẽ tự động ghép đồ.</span></div>
+          <div class="skill-tree-cta" style="margin-top:12px"><button class="activity-btn" id="synergy-open-forge-btn" type="button">Mở Sổ 34 Công Thức Ghép Đồ</button></div>
+        </div>
+      </section>
+
+      <section class="drawer-pane" data-drawer-pane="dao" hidden>
+        <div class="dao-head"><div><span class="eyebrow">RÈN LUYỆN TRONG CHUYẾN</span><h3 id="cult-rank">Chân đất</h3></div><span id="cult-xp" class="dao-points">0 / 4 kinh nghiệm</span></div>
+        <div class="bar qi-bar"><i id="cult-fill"></i></div>
+        <p class="sect-passive" id="sect-passive"></p><div class="build-toolbar"><button type="button" class="small-action" data-hero-path>Lối đánh của tướng</button><button type="button" class="small-action" data-relic-book>Bảo vật mang theo</button></div>
+        <div class="progress-actions"><button class="small-action" id="breakthrough-btn">Lên bậc</button><button class="small-action" id="expand-btn">Chọn khung túi</button></div>
+        <div class="panel-divider"></div>
+        <div class="dao-head"><div><span class="eyebrow">SÂN VÕ LÀNG</span><h3>Cây Kỹ Năng <small class="record-badge" id="max-floor-label">Kỷ lục T1</small></h3></div><span class="dao-points"><b id="dao-points">0</b> điểm</span></div>
+        <div class="upgrade-row"><div><b>Tay kiếm <span class="upgrade-lv" id="upgrade-atk-lv">0/10</span></b><small>+1 công cơ bản mỗi cấp</small></div><button data-upgrade="atk" id="upgrade-atk">10 điểm</button></div>
+        <div class="upgrade-row"><div><b>Sức bền <span class="upgrade-lv" id="upgrade-hp-lv">0/10</span></b><small>+9 máu tối đa mỗi cấp</small></div><button data-upgrade="hp" id="upgrade-hp">10 điểm</button></div>
+        <div class="skill-tree-cta"><button class="activity-btn" id="open-skill-tree-btn" type="button">Mở Sân võ · 22 kỹ năng</button></div>
+      </section>
+
+      <section class="drawer-pane" data-drawer-pane="system" hidden>
+        <div class="sys-grid">
+          <button class="sys-btn" id="skills-btn">✦ Sân võ (22 kỹ năng)</button>
+          <button class="sys-btn" id="ach-btn">🏆 Thành tựu</button>
+          <button class="sys-btn" id="hall-btn">👑 Bảng vàng và đấu thử</button>
+          <button class="sys-btn" id="story-btn">Chuyện bốn miền</button><button class="sys-btn" id="diary-btn">📜 Nhật ký hành trình</button>
+          <button class="sys-btn" id="help-btn">❓ Cẩm nang cách chơi</button>
+          <button class="sys-btn" id="sound-btn" aria-pressed="false">🔊 Âm thanh: Tắt</button>
+          <button class="sys-btn" id="music-btn" aria-pressed="false">🎵 Nhạc: Tắt</button>
+          <button class="sys-btn" id="menu-btn">⌂ Trang chính và bản lưu</button>
+          <button class="sys-btn danger" id="new-run-btn">↻ Bắt đầu chuyến mới</button>
+        </div>
+        <div class="audio-sliders"><label><span>🔊 Hiệu ứng</span><input type="range" id="sfx-vol" min="0" max="100" value="85"></label><label><span>🎵 Nhạc nền</span><input type="range" id="bgm-vol" min="0" max="100" value="52"></label></div>
+        <div class="sys-foot"><span id="save-status">Tự động lưu</span> · <span>Dấu Thiêng v5.5.0</span></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- Hidden compat anchors -->
+<div hidden aria-hidden="true">
+  <div class="cultivator-portrait"><img src="Assets/mc/face/0.webp" alt=""></div>
+  <span id="cultivator-sect"></span>
+  <span id="realm-subtitle"></span>
+  <span id="map-title"></span>
+  <span id="map-hint-text"></span>
+  <span id="bag-tip"></span>
+  <div id="next-step"></div>
+  <div id="onboarding-bar"></div>
+  <button id="nav-map"></button><button id="nav-action"></button><button id="nav-bag"></button><button id="nav-cult"></button>
+  <button id="tab-left-map"></button><button id="tab-left-activity"></button>
+</div>
+
+<div class="toast" id="toast" role="status"></div>
+<div class="modal-backdrop" id="modal-backdrop" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-x" id="modal-x" aria-label="Đóng cửa sổ">×</button><div class="modal-seal">✺</div><span class="eyebrow" id="modal-eyebrow">CẨM NANG</span><h2 id="modal-title">Dấu Thiêng</h2><div id="modal-body" class="modal-body"></div><div id="modal-actions" class="modal-actions"></div></div></div>
+<section id="start-screen" class="start-screen" hidden><div class="start-card"><span class="start-kicker">THẦN THOẠI VIỆT NAM</span><h1>Dấu Thiêng</h1><p class="start-sub">Bốn miền đất Việt</p><p id="start-summary"></p><button class="activity-btn" id="start-continue">Khởi hành</button><button class="activity-btn secondary" id="start-story-btn">Chuyện bốn miền</button><button class="top-btn" id="start-cinema-btn">Xem truyện mở đầu</button><div class="save-actions"><button class="top-btn" id="export-btn">Xuất bản lưu</button><button class="top-btn" id="import-btn">Nạp bản lưu</button><input type="file" accept=".json,application/json" id="import-save" hidden></div><small>v5.5.0 · 12 loại túi</small></div></section>
+<section id="story-cinema" class="story-cinema" role="dialog" aria-modal="true" aria-labelledby="cinema-title" hidden>
+  <div class="cinema-shell">
+    <header class="cinema-head"><span>Dấu Thiêng · Mở đầu</span><span id="cinema-page" aria-live="polite">1 / 3</span></header>
+    <figure class="cinema-frame">
+      <img id="cinema-image" alt="">
+      <figcaption class="cinema-caption" aria-live="polite">
+        <h2 id="cinema-title"></h2>
+        <p id="cinema-caption"></p>
+      </figcaption>
+    </figure>
+    <div class="cinema-controls">
+      <button type="button" id="cinema-prev" class="activity-btn secondary">← Trước</button>
+      <button type="button" id="cinema-skip" class="activity-btn secondary">Bỏ qua</button>
+      <button type="button" id="cinema-next" class="activity-btn">Tiếp theo →</button>
+    </div>
+  </div>
+</section>
+<script src="Assets/game.js"></script>
+</body></html>
