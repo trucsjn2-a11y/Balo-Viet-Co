@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#1a1410">
-<title>Dấu Thiêng – Bốn miền đất Việt v5.5.0</title><link rel="icon" href="Assets/icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="Assets/style.css">
+<title>Dấu Thiêng – Bốn miền đất Việt v6.4.0</title><link rel="icon" href="Assets/icon.svg" type="image/svg+xml"><link rel="manifest" href="manifest.json"><link rel="stylesheet" href="Assets/style.css">
 </head>
 <body class="bp-app" data-scene="map">
 <div class="paper-grain"></div>
@@ -67,7 +67,11 @@
       <div class="bag-grid-wrap bp-bag-wrap">
         <div id="bag-grid" role="group" class="bag-grid" aria-label="Túi hành trang 5 x 4"></div>
       </div>
-      <small id="craft-tip"></small><div id="placement-preview" class="placement-preview" hidden></div>
+      <section id="reserve-panel" class="reserve-panel" aria-label="Kho đồ dự trữ">
+ <div class="reserve-head"><strong>Kho dự trữ</strong><small id="reserve-count">0/48 món · Không có hiệu lực</small><div class="reserve-pages"><button id="reserve-prev" type="button" class="small-action" aria-label="Trang kho trước">‹</button><span id="reserve-page">1/1</span><button id="reserve-next" type="button" class="small-action" aria-label="Trang kho sau">›</button></div></div>
+ <div id="reserve-grid" class="reserve-grid"></div>
+ <div class="reserve-actions"><button type="button" id="reserve-store" class="small-action" disabled>Cất món đã chọn</button><button type="button" id="reserve-equip" class="small-action" disabled>Đưa vào túi</button></div>
+ </section><small id="craft-tip"></small><div id="placement-preview" class="placement-preview" hidden></div>
 
       <!-- BOTTOM-LEFT (Room Scene only — exact Backpack Battles Screenshot 1 layout!) -->
       <div class="bp-char-dock">
@@ -134,21 +138,21 @@
       </section>
 
       <section class="drawer-pane" data-drawer-pane="dao" hidden>
-        <div class="dao-head"><div><span class="eyebrow">RÈN LUYỆN TRONG CHUYẾN</span><h3 id="cult-rank">Chân đất</h3></div><span id="cult-xp" class="dao-points">0 / 4 kinh nghiệm</span></div>
+        <div class="modal-panes drawer-dao-panes"><section data-pane-label="Trong chuyến"><div class="dao-head"><div><span class="eyebrow">RÈN LUYỆN TRONG CHUYẾN</span><h3 id="cult-rank">Chân đất</h3></div><span id="cult-xp" class="dao-points">0 / 4 kinh nghiệm</span></div>
         <div class="bar qi-bar"><i id="cult-fill"></i></div>
-        <p class="sect-passive" id="sect-passive"></p><div class="build-toolbar"><button type="button" class="small-action" data-hero-path>Lối đánh của tướng</button><button type="button" class="small-action" data-relic-book>Bảo vật mang theo</button></div>
+        <p class="sect-passive" id="sect-passive"></p><div class="build-toolbar"><button type="button" class="small-action" data-relic-book>Bảo vật mang theo</button></div>
         <div class="progress-actions"><button class="small-action" id="breakthrough-btn">Lên bậc</button><button class="small-action" id="expand-btn">Chọn khung túi</button></div>
-        <div class="panel-divider"></div>
+        </section><section data-pane-label="Sân võ">
         <div class="dao-head"><div><span class="eyebrow">SÂN VÕ LÀNG</span><h3>Cây Kỹ Năng <small class="record-badge" id="max-floor-label">Kỷ lục T1</small></h3></div><span class="dao-points"><b id="dao-points">0</b> điểm</span></div>
         <div class="upgrade-row"><div><b>Tay kiếm <span class="upgrade-lv" id="upgrade-atk-lv">0/10</span></b><small>+1 công cơ bản mỗi cấp</small></div><button data-upgrade="atk" id="upgrade-atk">10 điểm</button></div>
         <div class="upgrade-row"><div><b>Sức bền <span class="upgrade-lv" id="upgrade-hp-lv">0/10</span></b><small>+9 máu tối đa mỗi cấp</small></div><button data-upgrade="hp" id="upgrade-hp">10 điểm</button></div>
-        <div class="skill-tree-cta"><button class="activity-btn" id="open-skill-tree-btn" type="button">Mở Sân võ · 22 kỹ năng</button></div>
+        <div class="skill-tree-cta"><button class="activity-btn" id="open-skill-tree-btn" type="button">Mở Sân võ · 22 kỹ năng</button></div></section></div>
       </section>
 
       <section class="drawer-pane" data-drawer-pane="system" hidden>
         <div class="sys-grid">
           <button class="sys-btn" id="skills-btn">✦ Sân võ (22 kỹ năng)</button>
-          <button class="sys-btn" id="ach-btn">🏆 Thành tựu</button>
+          <button class="sys-btn" id="mastery-btn">Dấu ấn hành trình</button><button class="sys-btn" id="ach-btn">🏆 Thành tựu</button>
           <button class="sys-btn" id="hall-btn">👑 Bảng vàng và đấu thử</button>
           <button class="sys-btn" id="story-btn">Chuyện bốn miền</button><button class="sys-btn" id="diary-btn">📜 Nhật ký hành trình</button>
           <button class="sys-btn" id="help-btn">❓ Cẩm nang cách chơi</button>
@@ -158,7 +162,7 @@
           <button class="sys-btn danger" id="new-run-btn">↻ Bắt đầu chuyến mới</button>
         </div>
         <div class="audio-sliders"><label><span>🔊 Hiệu ứng</span><input type="range" id="sfx-vol" min="0" max="100" value="85"></label><label><span>🎵 Nhạc nền</span><input type="range" id="bgm-vol" min="0" max="100" value="52"></label></div>
-        <div class="sys-foot"><span id="save-status">Tự động lưu</span> · <span>Dấu Thiêng v5.5.0</span></div>
+        <div class="sys-foot"><span id="save-status">Tự động lưu</span> · <span>Dấu Thiêng v6.4.0</span></div>
       </section>
     </div>
   </div>
@@ -179,8 +183,8 @@
 </div>
 
 <div class="toast" id="toast" role="status"></div>
-<div class="modal-backdrop" id="modal-backdrop" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-x" id="modal-x" aria-label="Đóng cửa sổ">×</button><div class="modal-seal">✺</div><span class="eyebrow" id="modal-eyebrow">CẨM NANG</span><h2 id="modal-title">Dấu Thiêng</h2><div id="modal-body" class="modal-body"></div><div id="modal-actions" class="modal-actions"></div></div></div>
-<section id="start-screen" class="start-screen" hidden><div class="start-card"><span class="start-kicker">THẦN THOẠI VIỆT NAM</span><h1>Dấu Thiêng</h1><p class="start-sub">Bốn miền đất Việt</p><p id="start-summary"></p><button class="activity-btn" id="start-continue">Khởi hành</button><button class="activity-btn secondary" id="start-story-btn">Chuyện bốn miền</button><button class="top-btn" id="start-cinema-btn">Xem truyện mở đầu</button><div class="save-actions"><button class="top-btn" id="export-btn">Xuất bản lưu</button><button class="top-btn" id="import-btn">Nạp bản lưu</button><input type="file" accept=".json,application/json" id="import-save" hidden></div><small>v5.5.0 · 12 loại túi</small></div></section>
+<div class="modal-backdrop" id="modal-backdrop" hidden><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><button class="modal-x" id="modal-x" aria-label="Đóng cửa sổ">×</button><h2 id="modal-title">Dấu Thiêng</h2><div id="modal-body" class="modal-body"></div><div id="modal-actions" class="modal-actions"></div></div></div>
+<section id="start-screen" class="start-screen" hidden><div class="start-card"><span class="start-kicker">THẦN THOẠI VIỆT NAM</span><h1>Dấu Thiêng</h1><p class="start-sub">Bốn miền đất Việt</p><p id="start-summary"></p><button class="activity-btn" id="start-continue">Khởi hành</button><button class="activity-btn secondary" id="start-story-btn">Chuyện bốn miền</button><button class="top-btn" id="start-cinema-btn">Xem truyện mở đầu</button><div class="save-actions"><button class="top-btn" id="export-btn">Xuất bản lưu</button><button class="top-btn" id="import-btn">Nạp bản lưu</button><input type="file" accept=".json,application/json" id="import-save" hidden></div><small>v6.4.0 · 12 loại túi</small></div></section>
 <section id="story-cinema" class="story-cinema" role="dialog" aria-modal="true" aria-labelledby="cinema-title" hidden>
   <div class="cinema-shell">
     <header class="cinema-head"><span>Dấu Thiêng · Mở đầu</span><span id="cinema-page" aria-live="polite">1 / 3</span></header>

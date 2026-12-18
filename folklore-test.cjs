@@ -21,7 +21,7 @@ function test(){
    assert.equal(r.phase,'map');assert.equal(r.npcHistory.length,1);assert(heroOpen(SECTS.findIndex(h=>h.id===npc.hero)));
    save();assert(load());assert.equal(current().npcHistory.length,1);chooseEvent(2);assert.equal(current().npcHistory.length,1);
  }
- for(const s of SECTS){let r=start(s.id);assert.equal(r.items.length,3);assert(layoutIsValid(r.items));assert(heroBuildHint(r));assert(heroBuildCard(r).includes('hero-build-card'));}
+ for(const s of SECTS){let r=start(s.id);assert.equal(r.items.length,3);assert(layoutIsValid(r.items));assert(talents[r.sectId]);assert(!tactics(r).includes('data-hero-path'));}
  // Route knowledge is per act, not permanent.
  let r=start();r.mapForesight=true;r.phase='victory';advanceInner();assert.equal(r.mapForesight,false);
  for(let floor=1;floor<=4;floor++){r=start();r.region=floor;r.nodes=makeMap(floor);const e=createEnemy(r.nodes[10]);assert(bossPhaseDetail(e));assert(fs.existsSync(landScene(r)));assert(enemyTraitBox(e).includes(bossPhaseDetail(e).title));}
@@ -32,5 +32,5 @@ function test(){
  r.combat.bossPhase=2;r.combat.enemyActions=2;r.combat.nextEnemy=1;r.combat.shield=40;r.combat.heroStun=1;r.combat.skills.forEach(k=>k.next=99);assert(enemyNextIntent(r.enemy,r.combat,2).desc.includes('45%'));
  combatTick();assert(r.log.some(x=>x.msg.includes('phá 18 khiên')));assert.equal(r.combat.enemyActions,3);
  for(const id of ['banh_chung','trong_dong','no_go','ao_to']){assert(itemDef(id));assert(priceOf(id)>0);assert(fs.existsSync(itemImage(id)));}
- console.log('OK 6 new NPC actions, invalid choices, save/reload, all 6 builds, 4 location scenes, 4 boss phase descriptions, 2 phase combat mechanics, 4 items');
+ console.log('OK 6 new NPC actions, invalid choices, save/reload, all 6 heroes, 4 location scenes, 4 boss phase descriptions, 2 phase combat mechanics, 4 items');
 }

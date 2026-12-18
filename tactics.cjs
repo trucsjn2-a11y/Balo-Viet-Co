@@ -22,7 +22,7 @@ function test(){
  for(let i=0;i<4;i++)combatTick();assert(r.combat.bonusLog['Rồng thức']>0);
  r=setup(1,undefined,['shell','rice']);assert.equal(r.combat.shield,15);
  for(let i=0;i<3;i++)combatTick();assert(r.combat.bonusLog['Mai Rùa Vàng']>0);
- for(const [a,b,k,v] of [['earth_seal','wood_armor','shield',5],['spring_pill','bronze_cauldron','heal',6],['venom_gem','qi_pill','enemyPoison',2],['fire_talisman','sword_manual','burn',2],['feng_sword','blue_bird','pierce',.25]]){
+ for(const [a,b,k,v] of [['earth_seal','wood_armor','shield',8],['spring_pill','bronze_cauldron','heal',9],['venom_gem','qi_pill','enemyPoison',3],['fire_talisman','sword_manual','burn',3],['feng_sword','blue_bird','pierce',.25]]){
  const z=setup(1,[a,b]);const skill=linkedSkill(z.items[0]);z.items[1].x=4;assert.equal(skill[k],(linkedSkill(z.items[0])[k]||0)+v,a);
  }
  r=setup(1);r.phase='reward';r.rewardOptions=['qi_pill'];const offered=offerGifts(r);assert.equal(offered.length,3);takeGift(offered[0]);takeGift(offered[1]);assert.equal(r.gifts.length,1);

@@ -85,7 +85,7 @@ function suite(){
  assert.match(combatTags(c,false),/Cháy 1/);assert.match(combatTags(c,false),/Độc 2/);assert.match(combatTags(c,true),/Độc 5/);
  assert.match(combatFeedback(c,false),/Chặn 4/);assert.match(combatFeedback(c,true),/Vỡ khiên/);
  assert.match(combatFeedback({feedback:{heal:18}},false),/\+18 HP/);
- assert.match(skillStrip({skills:[{uid:'t',id:'feng_sword',waiting:true,next:0}]}),/Thiếu khí/);
+ assert.match(skillStrip({skills:[{uid:'t',id:'feng_sword',waiting:true,next:0}]}),/Thiếu thể lực/);
  assert($('activity-panel').innerHTML.includes('battle-speed-btn'));
  finishBattle(true);assert.equal(r.phase,'reward');assert($('activity-panel').innerHTML.includes('open-combat-report-btn'));assert.equal(($('activity-panel').innerHTML.match(/data-gift=/g)||[]).length,3);pickReward(r.rewardOptions[0]);assert.equal(document.body.dataset.pending,'yes');cancelPending();assert.equal(document.body.dataset.pending,'no');
  console.log('OK',mobile?'mobile':'desktop','DOM branches');

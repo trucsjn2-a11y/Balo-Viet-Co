@@ -1,0 +1,6 @@
+Cộng dồn qua Thánh Gióng [ 12, 10, 8, 5 ] [ 10, 8, 5, 5 ]
+Cộng dồn qua Lạc Long Quân [ 24, 19, 15, 12 ] [ 19, 15, 12, 10 ]
+Cộng dồn qua Mẫu Liễu Hạnh [ 36, 30, 24, 19 ] [ 30, 24, 19, 17 ]
+Cộng dồn qua Sơn Tinh [ 48, 41, 30, 22 ] [ 41, 30, 22, 20 ]
+Cộng dồn qua Thủy Tinh [ 60, 52, 40, 31 ] [ 52, 40, 31, 28 ]
+Cộng dồn qua Chử Đồng Tử [ 72, 60, 47, 37 ] [ 60, 47, 37, 34 ]

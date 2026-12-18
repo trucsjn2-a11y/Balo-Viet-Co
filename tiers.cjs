@@ -11,7 +11,7 @@ function test(){
  for(const s of SECTS){
  save=()=>{};let won=0,final=0;
  for(let k=0;k<rounds;k++){
- seed=k+200; state.meta=clone(freshMeta);newRun(true,s.id);const r=current();if(process.argv[4]==="paths")r.heroPath=HERO_PATHS[s.id][k%2].id;initJourney(r);initRivals(r);state.selected=null;
+ seed=k+200; state.meta=clone(freshMeta);newRun(true,s.id);const r=current();initJourney(r);initRivals(r);state.selected=null;
  for(let floor=1;floor<=4;floor++){ starts[floor]++; for(let step=0;step<60&&!['defeat','victory'].includes(r.phase);step++){
  if(state.pending){const pos=firstFit(state.pending);if(pos)placePending(pos.x,pos.y);else autoPack();if(state.pending){const type=state.pendingSource.type;cancelPending();if(type==="shop")leaveMerchant();if(["treasure","reward"].includes(type))resolveReward();}continue;}
  const n=nodeById(r.activeNode);

@@ -1,0 +1,68 @@
+==== frames
+OK legacy sizes 7 placements 366
+OK 50 mixed bags to 54 cells
+==== pockets
+1000 shops [
+  1000, 276, 291, 314,
+   297, 231, 241, 238,
+   229, 155, 168,  90
+]
+OK 12 kinds, transactions, save, cooldowns, adjacent identical pockets
+==== routes
+OK 10000 maps [ 2024, 1974, 1992, 1942, 2068 ] ; 5 saves, transition and checkpoint OK
+==== test
+Thánh Gióng 0
+first 150 110 10
+late 143 56 17
+rival 125 53 19
+boss 0 0 20
+routes 20 20
+Lạc Long Quân 0
+first 150 93 5
+late 150 83 7
+rival 149 55 7
+boss 0 0 14
+routes 20 20
+Mẫu Liễu Hạnh 0
+first 150 114 6
+late 150 85 9
+rival 149 53 10
+boss 0 0 18
+routes 20 20
+Sơn Tinh 0
+first 150 142 12
+late 120 79 34
+rival 125 91 40
+boss 0 0 36
+routes 20 20
+Thủy Tinh 0
+first 150 104 8
+late 150 80 12
+rival 150 83 13
+boss 0 0 28
+routes 20 20
+Chử Đồng Tử 0
+first 150 90 5
+late 150 59 8
+rival 135 45 8
+boss 0 0 12
+routes 20 20
+OK 67 items 34 recipes
+==== tactics
+{ near: 159, far: 135 }
+OK links, 7 gifts, reward limits, save and reset
+==== folklore-test
+OK 6 new NPC actions, invalid choices, save/reload, all 6 builds, 4 location scenes, 4 boss phase descriptions, 2 phase combat mechanics, 4 items
+==== story-test
+OK story chapters, boss links, start motivation, recovered seals, save/reload and checkpoint starts
+==== cinema-test
+OK 3 illustrated frames before hero selection, skip/replay/save/load, all 6 hero cards, no impact to inventory/health/gold
+==== npc-test
+OK all 12 NPC reward choices, save/reload, no duplicate reward, unlocks, first event guarantee, old duel migration
+==== ui-test
+OK desktop DOM branches
+OK mobile DOM branches
+==== build-test
+OK no build paths, neutral rewards, 6 default loadouts, 22 relics, legacy save migration and paging bounds
+==== pager-test
+OK real page controls, mobile tabs, resizing, active combat links and bounded late boss scaling
