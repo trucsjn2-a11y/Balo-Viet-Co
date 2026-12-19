@@ -2075,3 +2075,82 @@ body.bp-app[data-scene="room"] .reward-row .item-offer .item-card-art img{width:
 @media(max-width:550px){.beta-dialog{padding:12px}.beta-header h2{font-size:17px}}
 
 .bp-app #world-map .chart-track .chart-node .enemy-stars.stars-6{color:#fff3bf;background:#842e65;border:1px solid #f3b8de;box-shadow:0 0 8px #b85097}
+
+/* v8.0.4 — hành trang rộng, nhân vật và chi tiết ở hai bên */
+.bp-app .bp-bag-core{display:flex;flex-direction:column;gap:7px;height:100%;min-height:0;min-width:0;position:relative}
+.bp-app .bp-bag-core #craft-tip{font-size:12px;line-height:1.35;min-height:18px;flex:none;text-align:center}
+.bp-app .bp-bag-core .bp-bag-wrap{flex:1 1 auto;min-height:160px;max-height:none;margin:0}
+.bp-app .bp-inspector{max-height:none;min-height:0;padding:12px;gap:8px;overflow:auto}
+.bp-app .bp-inspector .inspector-head{align-items:flex-start;gap:6px}
+.bp-app .bp-inspector .inspector-head b{white-space:normal;font-size:16px;line-height:1.3}
+.bp-app .bp-inspector .detail-actions{flex-wrap:wrap;justify-content:flex-start}
+.bp-app .bp-inspector .detail-actions button{font-size:12px;min-height:30px;white-space:normal}
+.bp-app .bp-inspector.inspection-hover .detail-actions{display:none}
+.bp-app #item-desc:empty{display:none}
+.bp-app #item-desc{font-size:12px;color:#b6d4c1}
+.bp-app .item-inspect-card{font:13px/1.5 "Viet Sans",system-ui,sans-serif;color:#e4dfc9;min-width:0}
+.bp-app .inspect-summary{display:grid;grid-template-columns:54px minmax(0,1fr);gap:10px;align-items:start}
+.bp-app .inspect-summary img{width:54px;height:60px;object-fit:contain;background:#1a2d26;border-radius:6px}
+.bp-app .inspect-summary b{display:block;font-size:15px;color:#ffe6a9}
+.bp-app .inspect-summary small{display:block;color:#a1c7b4;margin-bottom:4px}
+.bp-app .inspect-summary p{font-size:12px;line-height:1.4}
+.bp-app .inspect-subtitle{margin:12px 0 5px;border-bottom:1px solid #8f79574d;padding-bottom:4px;color:#f5d9a0;font-weight:700}
+.bp-app .inspect-subtitle small{float:right;font-weight:400;font-size:11px;color:#99b9a7}
+.bp-app .inspect-passives{display:flex;flex-wrap:wrap;gap:4px}
+.bp-app .inspect-passives span{background:#203a30;border-radius:4px;padding:4px 6px}
+.bp-app .inspect-passives b{color:#b0f0c7}
+.bp-app .inspect-stats{display:grid;grid-template-columns:1fr;gap:3px}
+.bp-app .inspect-stat{display:flex;align-items:center;justify-content:space-between;gap:6px;background:#243129;padding:3px 6px;border-radius:3px}
+.bp-app .inspect-stat b{color:#d0f3d5;white-space:nowrap}
+.bp-app .inspect-stat del{font-weight:400;color:#b4b3a4}
+.bp-app .inspect-link{background:#18392e;border-left:3px solid #73c8a4;padding:6px 7px;margin:5px 0;border-radius:4px;overflow-wrap:anywhere}
+.bp-app .inspect-link b,.bp-app .inspect-link span{display:block;font-size:12px;line-height:1.5}
+.bp-app .inspect-link b{color:#eadfbd}
+.bp-app .inspect-link strong{color:#b7f4bc}
+.bp-app .inspect-link.negative{border-color:#e28a7c;background:#472c27}
+.bp-app .inspect-link.negative strong{color:#ffc0ad}
+.bp-app .inspect-rule,.bp-app .inspect-muted,.bp-app .inspect-empty{font-size:12px!important;line-height:1.5;color:#c2c8b5}
+.bp-app .bag-item.inspect-linked .shape-cell{outline:2px solid #7af0c8;outline-offset:-2px}
+@media(min-width:951px){
+ body.bp-app[data-scene=room] .bp-inventory-zone{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;gap:8px;overflow:hidden}
+ body.bp-app[data-scene=room] .bp-inventory-zone .bp-char-dock{grid-row:2;height:116px;min-height:0;grid-template-columns:minmax(0,1fr) 25%;align-items:stretch}
+ body.bp-app[data-scene=room] .bp-inventory-zone .bp-char-dock .bp-parchment-stats{height:auto;padding:5px 9px;gap:2px}
+ body.bp-app[data-scene=room] .bp-inventory-zone .bp-char-dock .bp-hero-stand{min-height:0;height:116px}
+ body.bp-app[data-scene=room] .bp-activity-zone .bp-inspector{max-height:46%;flex:none}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-play-scene{grid-template-columns:minmax(0,1fr);justify-content:stretch;padding:12px 18px}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone{width:100%;max-width:1760px;margin:auto;display:grid;grid-template-columns:clamp(160px,15vw,235px) minmax(0,1fr) clamp(245px,24vw,385px);grid-template-rows:minmax(0,1fr);align-items:stretch;gap:14px;padding:0;overflow:hidden}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-bag-core{grid-column:2;grid-row:1}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-char-dock{grid-column:1;grid-row:1;height:100%;display:flex;flex-direction:column;justify-content:flex-start;gap:12px;min-height:0}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-char-dock .bp-parchment-stats{flex:none;height:auto;min-height:180px;padding:12px;gap:7px}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-char-dock .bp-hero-stand{flex:1;height:auto;align-items:center}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-char-dock .bp-hero-stand img{max-height:70%;width:100%}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-inspector{grid-column:3;grid-row:1;height:100%;max-height:none;border-color:#9e7847;overflow-y:auto;scrollbar-width:thin}
+}
+@media(min-width:1500px){
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-inventory-zone{grid-template-columns:155px minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-inventory-zone .bp-bag-core{grid-column:2;grid-row:1}
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-inventory-zone .bp-char-dock{grid-column:1;grid-row:1;display:flex;flex-direction:column;height:100%;gap:10px}
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-inventory-zone .bp-char-dock .bp-parchment-stats{min-height:178px;flex:none}
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-inventory-zone .bp-char-dock .bp-hero-stand{flex:1;height:auto;align-items:center}
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-activity-zone{display:grid;grid-template-columns:minmax(0,1fr) minmax(230px,36%);grid-template-rows:minmax(0,1fr)}
+ body.bp-app[data-scene=room]:not([data-map-arrange=yes]) .bp-activity-zone .bp-inspector{height:100%;max-height:none;overflow:auto}
+}
+@media(max-width:950px){
+ .bp-app .bp-bag-core{height:auto}
+ .bp-app .bp-bag-core .bp-bag-wrap{height:clamp(240px,67vw,330px);flex:none}
+ .bp-app .bp-inventory-zone{display:flex;flex-direction:column}
+ .bp-app .bp-inventory-zone .bp-bag-core{order:0}
+ .bp-app .bp-inventory-zone .bp-inspector{order:1;max-height:none}
+ .bp-app .bp-inventory-zone .bp-char-dock{order:2}
+ .bp-app .inspect-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(min-width:951px){
+ body.bp-app[data-scene=room] .bp-bag-core .bp-bag-wrap{flex:1 1 auto;min-height:140px;max-height:none}
+ body.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone .bp-char-dock{flex-basis:auto}
+}
+@media(max-width:950px){
+ body.bp-app[data-scene=room] .bp-play-scene{grid-template-columns:minmax(0,1fr);height:auto;overflow:visible}
+ body.bp-app[data-scene=room] .bp-inventory-zone{height:auto;overflow:visible}
+}
+
+.dt-update{position:fixed;z-index:99999;bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;background:#17382e;color:#f5e1b5;border:1px solid #ad8952;border-radius:8px;box-shadow:0 4px 20px #0008}.beta-panel input[type=email],.beta-panel input[type=password]{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:10px;background:#172c26;color:#fff;border:1px solid #8b7850;border-radius:5px}

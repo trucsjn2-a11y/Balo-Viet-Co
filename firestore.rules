@@ -1,7 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
-   function signed() { return request.auth != null; }
+   function signed() { return request.auth != null && request.auth.token.email_verified == true; }
    function owner(uid) { return signed() && request.auth.uid == uid; }
    function saveShape(d) {
      return d.keys().hasAll(['revision','payload','updatedAt'])

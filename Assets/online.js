@@ -12,7 +12,7 @@ const bytes=s=>new TextEncoder().encode(s).length;
 let body,status,fb,auth,db,loading,epoch=0;
 const say=msg=>{if(status)status.textContent=msg;};
 function friendly(e){
- const messages={'auth/popup-closed-by-user':'Bạn đã đóng cửa sổ đăng nhập.','auth/popup-blocked':'Trình duyệt chặn popup. Cho phép cửa sổ bật lên rồi thử lại.','auth/unauthorized-domain':'Chưa thêm domain GitHub Pages vào Authorized domains của Firebase.','auth/operation-not-allowed':'Chưa bật đăng nhập Google trong Firebase Authentication.','auth/network-request-failed':'Không kết nối được Firebase.','permission-denied':'Firestore từ chối quyền truy cập. Kiểm tra Rules và đăng nhập.','unavailable':'Không kết nối được Firestore. Hãy thử lại khi có mạng.'};
+ const messages={'auth/popup-closed-by-user':'Bạn đã đóng cửa sổ đăng nhập.','auth/popup-blocked':'Trình duyệt chặn popup. Cho phép cửa sổ bật lên rồi thử lại.','auth/unauthorized-domain':'Chưa thêm domain GitHub Pages vào Authorized domains của Firebase.','auth/operation-not-allowed':'Chưa bật phương thức đăng nhập này trong Firebase Authentication.','auth/invalid-credential':'Email hoặc mật khẩu không đúng.','auth/email-already-in-use':'Email đã có tài khoản. Hãy đăng nhập hoặc đặt lại mật khẩu.','auth/weak-password':'Mật khẩu quá yếu.','auth/too-many-requests':'Quá nhiều yêu cầu. Hãy thử lại sau.','auth/network-request-failed':'Không kết nối được Firebase.','permission-denied':'Firestore từ chối quyền truy cập. Kiểm tra Rules và đăng nhập.','unavailable':'Không kết nối được Firestore. Hãy thử lại khi có mạng.'};
  return messages[e?.code]||e?.message||'Không kết nối được Firebase.';
 }
 async function init(){
@@ -53,10 +53,18 @@ function loginPanel(){
  const provider=new fb.GoogleAuthProvider();provider.setCustomParameters({prompt:'select_account'});
  await fb.signInWithPopup(auth,provider);await refresh();say('Đã đăng nhập.');
  },p);
- body.append(p);
+ const form=el('section',null,'beta-panel');form.append(el('h3','Tài khoản bằng Gmail'));
+ const email=el('input'),password=el('input');email.type='email';email.placeholder='Địa chỉ Gmail';email.autocomplete='email';password.type='password';password.placeholder='Mật khẩu riêng của game (ít nhất 8 ký tự)';password.autocomplete='current-password';email.setAttribute('aria-label','Gmail');password.setAttribute('aria-label','Mật khẩu game');form.append(email,password);
+ const address=()=>{const v=email.value.trim().toLowerCase();if(!/^[^\s@]+@gmail\.com$/.test(v))throw Error('Nhập địa chỉ Gmail hợp lệ.');return v;};
+ const actions=el('div',null,'beta-actions');form.append(actions);
+ btn('Đăng nhập',async()=>{await fb.signInWithEmailAndPassword(auth,address(),password.value);password.value='';await refresh();},actions);
+ btn('Đăng ký',async()=>{if(password.value.length<8)throw Error('Mật khẩu cần ít nhất 8 ký tự.');const result=await fb.createUserWithEmailAndPassword(auth,address(),password.value);password.value='';await refresh();await fb.sendEmailVerification(result.user);say('Đã gửi thư xác minh. Kiểm tra Gmail và thư rác.');},actions);
+ btn('Quên mật khẩu',async()=>{await fb.sendPasswordResetEmail(auth,address());say('Nếu tài khoản tồn tại, thư đặt lại mật khẩu sẽ được gửi.');},actions);
+ form.append(el('p','Không dùng mật khẩu Gmail thật. Hãy tạo mật khẩu riêng cho game.'));
+ body.append(p,form);
 }
 function accountPanel(user){
- const p=el('section',null,'beta-panel');p.append(el('h3','Tài khoản: '+(user.displayName||'Google')));
+ const p=el('section',null,'beta-panel');p.append(el('h3','Tài khoản: '+(user.displayName||user.email||'Người chơi')));
  const row=el('div',null,'beta-actions');p.append(row);
  const uid=user.uid;
  if(!api.dailyDate){
@@ -104,6 +112,7 @@ async function refresh(){
  if(!d.open)return;
  body.replaceChildren();say('');
  const user=auth.currentUser;if(!user){loginPanel();return;}
+ if(user.emailVerified===false){const p=el('section',null,'beta-panel');p.append(el('h3','Xác minh Gmail'),el('p','Mở thư xác minh trước khi sử dụng lưu online.'));body.append(p);btn('Gửi lại thư xác minh',async()=>{await fb.sendEmailVerification(user);say('Đã gửi thư xác minh.');},p);btn('Tôi đã xác minh',async()=>{await fb.reload(user);await user.getIdToken(true);await refresh();},p);btn('Đăng xuất',async()=>{await fb.signOut(auth);await refresh();},p);return;}
  accountPanel(user);
  const p=el('section',null,'beta-panel');p.append(el('h3','Bảng xếp hạng · '+vnDay()),el('p','Kết quả do game báo cáo; chưa xác minh chống gian lận. Chỉ công khai biệt danh đã nhập, không hiển thị Gmail.'));
  body.append(p);
