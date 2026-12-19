@@ -2154,4 +2154,6 @@ body.bp-app[data-scene="room"] .reward-row .item-offer .item-card-art img{width:
 }
 
 .dt-update{position:fixed;z-index:99999;bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:12px;background:#17382e;color:#f5e1b5;border:1px solid #ad8952;border-radius:8px;box-shadow:0 4px 20px #0008}.beta-panel input[type=email],.beta-panel input[type=password]{display:block;width:100%;box-sizing:border-box;margin:8px 0;padding:10px;background:#172c26;color:#fff;border:1px solid #8b7850;border-radius:5px}
-.beta-panel select,.beta-panel textarea{width:100%;box-sizing:border-box;padding:10px;color:#f5e1b5;background:#172c26;border:1px solid #8b7850;border-radius:5px;font:inherit}.beta-panel textarea{resize:vertical;min-height:100px}.beta-start-tools #feedback-btn{flex:1 0 100%}
+
+/* Link status, independent of fusion and rarity */
+.bag-item .item-link-status{position:absolute;left:2px;bottom:2px;z-index:12;display:grid;place-items:center;width:17px;height:17px;border:1px solid currentColor;border-radius:50%;font:700 12px/1 system-ui,sans-serif;pointer-events:none;box-shadow:0 1px 4px #0009}.bag-item .item-link-status.is-linked{background:#164a34;color:#b8ffd2}.bag-item .item-link-status.is-unlinked{background:#4a3820;color:#ffdb8a}
