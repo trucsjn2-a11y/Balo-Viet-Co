@@ -1,0 +1,41 @@
+DẤU THIÊNG v8.0.1 Beta — GitHub Pages + Firebase
+================================================
+Bản này thay thế toàn bộ phần online Python của v8.0.0. Không cần .bat,
+không cần cài Python, không cần API server tự quản, không cần npm/build.
+
+1. Giải nén đè lên thư mục v8.0.0 (hoặc v7.7.0 nếu chép đủ file trong bản vá).
+   Nếu từng cài v8.0.0 Python: bỏ Chay_Online.bat, server.py, test_server.py,
+   README_v8_0_0.txt và thư mục data khỏi thư mục public/repo. Sao lưu DB cũ
+   riêng nếu còn cần. KHÔNG đưa DB tài khoản, khóa service account lên GitHub.
+2. Mở Firebase Console (https://console.firebase.google.com/), chọn/tạo project.
+   Project settings > General > Your apps > thêm ứng dụng Web.
+   Sao chép giá trị firebaseConfig vào Assets/firebase-config.js, giữ dòng
+   window.DAU_THIENG_FIREBASE_CONFIG = { ... };
+   Đây là cấu hình web công khai, không phải khóa Admin.
+3. Authentication > Sign-in method > Google > Enable > Save.
+   Authentication > Settings > Authorized domains: thêm tên miền GitHub Pages
+   của bạn, ví dụ ten-tai-khoan.github.io (không kèm /ten-repo).
+4. Firestore Database > Create database. Mở tab Rules, dán firestore.rules
+   rồi Publish. Nếu dùng chung dự án có dữ liệu khác, hợp nhất các match
+   thay vì ghi đè rules của ứng dụng khác. Các rules riêng này bảo vệ bản lưu
+   theo uid, giới hạn dữ liệu, chỉ cho tạo kết quả một lần theo uid/ngày.
+   Không dùng Test mode/allow read,write: if true.
+5. Đẩy index.html, manifest.json và Assets lên repo; bật GitHub Pages.
+   Dùng link HTTPS Pages để chơi. Firebase SDK được tải từ CDN khi mở Tài khoản.
+   Nếu lần đầu chuyển từ file:// sang HTTPS, xuất JSON ở bản cũ rồi nhập ở
+   Pages (localStorage riêng cho từng origin). Không tự chuyển DB Python sang Firebase.
+6. Mở game > Đăng nhập Google & xếp hạng. Chọn tài khoản; bấm Lưu lên mây
+   hoặc Tải bản lưu. Thử thách ngày dùng cùng hệ thống nhưng không ghi đè
+   hành trình thường. Chỉ biệt danh nhập lúc gửi điểm được công khai.
+
+Ghi chú: nếu chưa điền config hoặc mở file trực tiếp, game vẫn chạy offline.
+Bảng xếp hạng client báo cáo, chưa chống gian lận hoặc kiểm tra ngày từ server;
+Rules chỉ ràng buộc định dạng ngày và một kết quả mỗi UID/đường dẫn ngày.
+Đăng nhập Google dùng popup, nếu bị chặn thì cho phép popup hoặc mở trong
+trình duyệt đầy đủ. Chưa kiểm chứng live với project thật vì chưa có config.
+Có thể phát sinh sử dụng hạn mức Firebase: xem Usage và Rules khi công khai.
+
+Tài liệu chính thức:
+https://firebase.google.com/docs/auth/web/google-signin
+https://firebase.google.com/docs/web/alt-setup
+https://firebase.google.com/docs/rules/basics

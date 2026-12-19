@@ -10,7 +10,7 @@ function test(){
  function a(id,x,y){return {...makeItem(id),x,y};}
  function setup(sid,ids,g=[]){const r=start(sid);r.items=ids.map(([id,x,y])=>a(id,x,y));r.gifts=g;return r;}
  function skill(r,i=0){return linkedSkill(r.items[i],r.items,r);}
- assert.equal(Object.keys(gifts).length,22);assert.equal(SECTS.length,6);
+ assert.equal(Object.keys(gifts).length,26);assert.equal(SECTS.length,6);
  for(const h of SECTS){let r=start(h.id);assert.equal(r.items.length,3);assert(talents[h.id]);assert(!('heroPath' in r));openChapterStory(true);assert(!modal.body.includes('Lối đánh'));assert(!modal.actions.some(a=>a.label.includes('lối đánh')));assert(!tactics(r).includes('data-hero-path'));for(const id of h.items)assert(fs.existsSync(itemImage(id)));}
  for(const [k,id] of Object.entries(RELIC_ART))assert(fs.existsSync(itemImage(id)),k);
  // Legacy build path must not alter future skill effectiveness even before migration.
@@ -33,5 +33,5 @@ function test(){
  const offers=offerGifts(r);r.heroPath='dragon_heart';assert.deepEqual(offerGifts(r),offers);r.rewardOptions=base;
  assert.equal(offers.length,3);pickReward(base[0]);assert(!state.pending);takeGift(offers[0]);assert(r.eliteRelicClaimed&&r.gifts.length===1);assert.equal(offerGifts(r).length,0);pickReward(base[0]);assert(state.pending);state.pending=null;state.pendingSource=null;save();assert(load());assert(current().eliteRelicClaimed);assert.equal(current().gifts.length,1);relicBook();assert(modal.body.includes(gifts[offers[0]][0]));
  assert.equal(modalSlice(22,6,0).count,4);assert.equal(modalSlice(22,6,9).page,3);assert.equal(modalSlice(0,3,3).page,0);assert.equal(modalSlice(5,2,-1).page,0);
- console.log('OK no build paths, neutral rewards, 6 default loadouts, 22 relics, legacy save migration and paging bounds');
+ console.log('OK no build paths, neutral rewards, 6 default loadouts, 26 relics, legacy save migration and paging bounds');
 }

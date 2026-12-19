@@ -50,10 +50,10 @@ function suite(){
  for(mobile of [false,true]){
  newRun(true,'sword');const r=current();
  assert.equal(document.body.dataset.scene,'map');codex();$('pocket-codex').onclick();assert.equal(($('codex-list').innerHTML.match(/pocket-entry/g)||[]).length,12);hideModal();
- assert($('map-quick-dock').innerHTML.includes('dock-enter-btn'));
+ assert(!$('map-quick-dock').innerHTML.includes('dock-enter-btn'));assert.equal(r.selectedNode,null);chooseNode(1);
  assert($('map-quick-dock').innerHTML.includes('Còn chợ'));
- assert($('map-quick-dock').innerHTML.includes('Dấu Sen'));
- $('dock-story-btn').onclick();
+ assert($('world-map').innerHTML.includes('Dấu Sen'));
+ storyBook();
  assert($('modal-title').textContent.includes('Dấu Thiêng'));
  assert($('modal-body').innerHTML.includes('Tiếng trống lặng'));
  assert.equal(($('modal-body').innerHTML.match(/class="story-seal /g)||[]).length,4);hideModal();
@@ -68,6 +68,7 @@ function suite(){
  for(const type of ['merchant','treasure','rest','event','battle']){
  n.type=type;n.enemyIndex=0;continueLocation(n);render();assert.equal(document.body.dataset.scene,'room');
  assert($('activity-panel').innerHTML.length>50);
+ if(type==='rest'){assert($('activity-panel').innerHTML.includes('rest-landscape'));assert($('activity-panel').innerHTML.includes('data-rest="heal"'));assert($('activity-panel').innerHTML.includes('data-rest="upgrade"'));}
  if(type==='merchant'){
   assert($('activity-panel').innerHTML.includes('item-card-head'));
   assert($('activity-panel').innerHTML.includes('item-card-footer'));

@@ -1741,3 +1741,337 @@ body.bp-app[data-scene="room"] .reward-row .item-offer .item-card-art img{width:
 .direction-note{display:block;color:#a4d4f4;font-size:.77rem;line-height:1.35}
 .market-deal{color:#9cdbb6;font-size:.72rem;font-weight:500;display:block}
 .bag-item.dir-partner .shape-cell,.bag-item.dir-preview-partner .shape-cell{border-color:#a9dbff!important;box-shadow:inset 0 0 0 2px #a9dbffaa,inset 0 0 12px #71c9ff55}
+
+/* V6.5: compact horizontal forecast, two columns on small screens. */
+.enemy-pattern-cycle{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:6px;margin:6px 0 10px}
+.enemy-cycle-step{background:#1d2f2c;border:1px solid #55665a;border-radius:6px;padding:7px 9px;min-width:0}
+.enemy-cycle-step b{display:block;color:#e4d5aa;font-size:.85rem;line-height:1.25}
+.enemy-cycle-step small{display:block;color:#b8ccc3;font-size:.73rem;line-height:1.35;margin-top:4px;overflow-wrap:anywhere}
+.enemy-cycle-step.cycle-next{border-color:#e8bc72;background:#3c3120}
+@media(max-width:680px){.enemy-pattern-cycle{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.enemy-cycle-step{padding:6px}}
+
+/* V6.6–6.8: compact progress and distinct combat impact feedback. */
+.npc-task-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:7px 0}
+.npc-task-line{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px;padding:7px 9px;border:1px solid #58746a;background:#152921;border-radius:6px;font-size:.8rem;overflow:hidden}
+.npc-task-line small{display:block;color:#bcceba;font-size:.72rem;margin-top:2px}
+.npc-task-line strong{color:#f3d390}
+.npc-task-line i{grid-column:1/-1;height:4px;background:linear-gradient(to right,#90cbb3 var(--task-progress),#35443b var(--task-progress));border-radius:3px}
+.npc-task-line.task-done{opacity:.85}.route-mood{color:#e4c68e}
+.impact-numbers{position:absolute;z-index:9;left:50%;top:7%;width:0;height:0;pointer-events:none}
+.impact-damage{position:absolute;white-space:nowrap;font:900 clamp(17px,2.3vw,30px) "Viet Sans",system-ui,sans-serif;color:#ffd99e;text-shadow:0 2px 4px #161004,0 0 8px #5e3221;animation:impactRise calc(var(--battle-duration,1)*.87s) cubic-bezier(.17,.8,.42,1) both;animation-delay:calc(var(--impact-i)*var(--battle-duration,1)*.10s);left:calc((var(--impact-i) - 1)*26px)}
+.impact-hero .impact-damage{color:#ffc2b6}.impact-damage.impact-fire{color:#ffbd74}.impact-damage.impact-ice{color:#a7e8ff}.impact-damage.impact-lightning{color:#f5dcff}.impact-damage.impact-poison{color:#b1e98e}.impact-damage.impact-crit{color:#ffe971;font-size:clamp(24px,3vw,38px);text-shadow:0 0 10px #f68a2e,0 2px 5px #000}
+@keyframes impactRise{0%{transform:translate(-50%,10px) scale(.7);opacity:0}18%{transform:translate(-50%,-4px) scale(1.1);opacity:1}65%{opacity:1}100%{transform:translate(-50%,-42px) scale(.96);opacity:0}}
+.guard-shatter{position:absolute;z-index:5;top:52%;height:88px;width:88px;border:4px dashed #e3e4ba;box-shadow:0 0 16px #dce9de99;pointer-events:none;border-radius:48%;animation:guardShatter calc(var(--battle-duration,1)*.65s) ease-out both}
+.shatter-hero{left:28%}.shatter-enemy{right:28%}
+@keyframes guardShatter{0%{transform:scale(.5) rotate(0);opacity:1}100%{transform:scale(1.7) rotate(25deg);opacity:0}}
+@media(max-width:680px){.npc-task-list{grid-template-columns:1fr}.impact-damage{left:calc((var(--impact-i) - 1)*20px)}}
+@media(prefers-reduced-motion:reduce){.impact-damage{animation:none;transform:translate(-50%,-12px);opacity:1}.guard-shatter{animation:none;opacity:.35}.combat-stage.stage-shake,.combatant .unit-sprite,.flying-strike{animation:none!important}}
+@media(min-width:1250px){
+ .bp-app .activity-content .event-layout:has(.choice-card:nth-child(4)){grid-template-columns:minmax(0,.76fr) minmax(0,1.24fr)}
+ .bp-app .activity-content .event-layout>.choice-row:has(.choice-card:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .bp-app .activity-content .event-layout>.choice-row:has(.choice-card:nth-child(4)) .choice-card{min-width:0;align-items:start;padding:9px;gap:6px}
+ .bp-app .activity-content .event-layout>.choice-row:has(.choice-card:nth-child(4)) .choice-symbol{flex-shrink:0}
+}
+.impact-damage{top:calc(var(--impact-i)*12px);left:calc((var(--impact-i) - 1)*34px)}
+@media(max-width:680px){.impact-damage{left:calc((var(--impact-i) - 1)*23px)}}
+/* 7.0 final polish: actual link changes, not automatic build advice. */
+.pack-link-warning{background:#302c20;border:1px solid #786445;border-radius:8px;padding:10px;margin:8px 0}
+.pack-link-warning>b{color:#f0d69d}
+.pack-link-warning ul{margin:5px 0;padding-left:20px;display:grid;gap:5px}
+.pack-link-warning li{color:#ddcfaf;font-size:.86rem;line-height:1.45}
+@media(min-width:850px){.pack-link-warning ul{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.potion-slot:disabled.filled{opacity:.55;filter:saturate(.5);cursor:not-allowed}
+.bp-app button:focus-visible{outline:2px solid #e4c07a;outline-offset:2px}
+
+/* 7.1 — Bốn miền: a horizontal journey chart over regional artwork; mobile rotates the chart, not the gameplay graph. */
+.bp-app #world-map.world-map{isolation:isolate;overflow:hidden;background:#17251e!important;min-height:0}
+.bp-app #world-map.world-map:before{display:none}
+.bp-app .chart-landscape{position:absolute;inset:0;background-position:center;background-size:cover;pointer-events:none;z-index:0}
+.bp-app .chart-landscape:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#0f1e1ae6 0%,#15271eb5 26%,#102119b8 70%,#101d17ea 100%)}
+.bp-app .chart-heading{position:absolute;inset:0 0 auto;z-index:3;display:grid;grid-template-columns:minmax(130px,1fr) auto minmax(130px,1fr);gap:18px;align-items:center;padding:14px clamp(16px,3vw,60px);border-bottom:1px solid #d4b67d55;background:#17271fba}
+.bp-app .chart-heading h2{margin:1px 0 0;font:700 clamp(23px,3vw,36px)/1.13 "Viet Serif",Georgia,serif;color:#f7e4b7}
+.bp-app .chart-region{font-size:12px;color:#d9c694;display:block;font-weight:650}
+.bp-app .chart-legend{display:flex;gap:clamp(8px,1.4vw,18px);align-items:center;justify-content:center;color:#dddccc;font-size:12px;flex-wrap:wrap}
+.bp-app .chart-legend span{display:flex;align-items:center;gap:5px;white-space:nowrap}
+.bp-app .chart-legend .legend-dot{width:9px;height:9px}
+.bp-app .legend-route{display:inline-block;width:17px;border-top:2px dashed #83dfc6}
+.bp-app .chart-progress{justify-self:end;min-width:110px;display:grid;gap:3px;text-align:right;color:#decba0;font-size:12px}
+.bp-app .chart-progress b{color:#fff2cd;font-size:14px}
+.bp-app .chart-progress-track{height:4px;background:#e4d7b530;border-radius:4px;overflow:hidden}
+.bp-app .chart-progress-track i{display:block;height:100%;background:#d9bd77}
+.bp-app .chart-track{position:absolute;inset:91px 25px 12px;z-index:1}
+.bp-app .chart-stages{position:absolute;inset:0;pointer-events:none;z-index:0}
+.bp-app .chart-stage{position:absolute;left:var(--sx);top:0;bottom:0;transform:translateX(-50%);font-size:11px;font-weight:700;color:#bdc1af;white-space:nowrap;text-align:center}
+.bp-app .chart-stage:after{content:"";position:absolute;top:24px;bottom:1%;left:50%;border-left:1px dashed #d3be8430;z-index:-1}
+.bp-app .chart-stage.active{color:#f5d58a}
+.bp-app .chart-stage.passed{color:#a1c5a6}
+.bp-app .chart-track .map-route-layer{inset:0;overflow:visible}
+.bp-app .chart-track .map-route-layer.chart-narrow{display:none}
+.bp-app .chart-track .map-path-shadow{stroke:#0c1916;stroke-width:7;opacity:.8;vector-effect:non-scaling-stroke}
+.bp-app .chart-track .map-path{stroke:#999c89;stroke-width:2;stroke-dasharray:4 6;opacity:.65;vector-effect:non-scaling-stroke;filter:none}
+.bp-app .chart-track .map-path.path-done{stroke:#75b18b;stroke-width:3;stroke-dasharray:none;opacity:1}
+.bp-app .chart-track .map-path.path-future{stroke:#8fe4cb;stroke-width:2.6;stroke-dasharray:7 5;opacity:1}
+.bp-app .chart-track .map-path.path-open{stroke:#edca7f;stroke-width:3;stroke-dasharray:5 4;opacity:1}
+.bp-app .chart-track .map-path.path-selected{stroke:#ffe5a2;stroke-width:4;stroke-dasharray:none;opacity:1;filter:drop-shadow(0 0 4px #b99341)}
+.bp-app #world-map .chart-track .chart-node{left:var(--x);top:var(--y);width:clamp(79px,10.2vw,132px);height:auto;min-height:0;transform:translate(-50%,-50%);padding:6px 5px 7px;gap:3px;border-radius:9px;display:flex;align-items:center;flex-direction:column;border:1px solid #8b99806b;background:linear-gradient(155deg,#33483de8,#16261ff7);box-shadow:0 4px 12px #0008;color:#f0e9d6;filter:none;opacity:1;transition:box-shadow .15s,border-color .15s,background .15s}
+.bp-app #world-map .chart-track .chart-node:after{display:none}
+.bp-app #world-map .chart-track .chart-node .node-art{width:100%;height:clamp(40px,9vh,81px);display:grid;place-items:center;filter:drop-shadow(0 3px 3px #0007);transform:none}
+.bp-app #world-map .chart-track .chart-node .node-art img{width:100%;height:100%;object-fit:contain;max-width:112px}
+.bp-app .chart-node-copy{display:flex;flex-direction:column;align-items:center;gap:3px;min-width:0;width:100%;text-align:center}
+.bp-app #world-map .chart-track .chart-node .node-label{margin:0;padding:0;border:0;box-shadow:none;background:none;white-space:normal;max-width:100%;color:#f2e6c9;font:700 clamp(11px,1.05vw,15px)/1.15 "Viet Sans",system-ui,sans-serif;text-align:center;letter-spacing:0;overflow-wrap:anywhere}
+.bp-app .chart-type{color:#aebead;font-size:10px;font-weight:650;line-height:1.18}
+.bp-app .chart-type.type-boss,.bp-app .chart-type.type-elite{color:#f4b997}
+.bp-app .chart-type.type-treasure{color:#efd28f}
+.bp-app .chart-type.type-merchant{color:#9ddec9}
+.bp-app .chart-type.type-rest{color:#bde5a5}
+.bp-app .chart-type.type-event{color:#d9c9ef}
+.bp-app #world-map .chart-track .chart-node.locked{background:#18251ef0;border-color:#7d8c7755;cursor:default;opacity:.88}
+.bp-app #world-map .chart-track .chart-node.locked .node-art{opacity:.68;filter:saturate(.7)}
+.bp-app #world-map .chart-track .chart-node.done{border-color:#78a482;background:#203e31f0}
+.bp-app #world-map .chart-track .chart-node.current{border:2px solid #9dd5a5;background:#254b36;box-shadow:0 0 0 4px #8cbe9433,0 6px 15px #0009}
+.bp-app #world-map .chart-track .chart-node.current .chart-type{color:#c3f4bf;font-weight:800}
+.bp-app #world-map .chart-track .chart-node.boss:not(.current){border-color:#bc7358;background:linear-gradient(155deg,#593d32,#291e1c)}
+.bp-app #world-map .chart-track .chart-node.available{border:2px solid #dfbe70;background:linear-gradient(155deg,#534b32,#23382c);box-shadow:0 0 0 3px #ddbb6b33,0 6px 14px #0008}
+.bp-app #world-map .chart-track .chart-node.available .chart-type{color:#ffdfa0}
+.bp-app #world-map .chart-track .chart-node.available:hover,.bp-app #world-map .chart-track .chart-node.selected{background:linear-gradient(155deg,#77623a,#334a35);border:2px solid #fff0bd;box-shadow:0 0 0 4px #e9c76665,0 6px 16px #0009}
+.bp-app #world-map .chart-track .node-foresight{top:auto;bottom:100%;max-width:150%;white-space:normal;text-align:center;line-height:1.2;font-size:10px;padding:3px 5px}
+.bp-app .bp-map-viewport .map-scale{display:none}
+.bp-app .sts-floating-dock{padding:10px clamp(14px,3vw,38px);border-top:1px solid #b6a06a80}
+.bp-app .sts-floating-dock .dock-row{max-width:1400px;display:flex;gap:14px}
+.bp-app .sts-floating-dock .land-thumb{object-fit:contain;background:#152720;border-radius:7px;width:80px;height:76px}
+.bp-app .sts-floating-dock .dock-info{flex:1;min-width:0}
+.bp-app .sts-floating-dock .dock-info b{font-size:19px}
+.bp-app .sts-floating-dock .dock-actions{justify-content:flex-end}
+.bp-app .incarnation-note{padding:10px 13px;border-left:3px solid #d1b16c;background:#d1b16c14;color:#ead9ae;line-height:1.45}
+@media(max-width:950px){
+ .bp-app .chart-heading{inset:0 0 auto;padding:7px 10px;grid-template-columns:1fr auto;gap:5px}
+ .bp-app .chart-heading h2{font-size:22px}
+ .bp-app .chart-region{font-size:10px}
+ .bp-app .chart-legend{grid-column:1/-1;grid-row:2;gap:11px;font-size:10px;justify-content:center}
+ .bp-app .chart-progress{grid-column:2;grid-row:1;min-width:92px;font-size:10px}
+ .bp-app .chart-progress b{font-size:12px}
+ .bp-app .chart-track{inset:82px 7px 6px}
+ .bp-app .chart-stages{display:none}
+ .bp-app .chart-track .map-route-layer.chart-wide{display:none}
+ .bp-app .chart-track .map-route-layer.chart-narrow{display:block}
+ .bp-app #world-map .chart-track .chart-node{left:var(--mx);top:var(--my);width:clamp(88px,30vw,150px);min-height:43px;padding:3px 4px;flex-direction:row;gap:3px;border-radius:6px}
+ .bp-app #world-map .chart-track .chart-node .node-art{width:clamp(24px,8vw,44px);height:clamp(26px,6vh,42px);flex:none}
+ .bp-app #world-map .chart-track .chart-node .node-label{font-size:clamp(10px,2.9vw,13px);text-align:left;line-height:1.12}
+ .bp-app .chart-node-copy{align-items:flex-start;text-align:left;gap:1px}
+ .bp-app .chart-type{font-size:9px;text-align:left}
+ .bp-app #world-map .chart-track .node-foresight{font-size:9px;max-width:100%;bottom:100%}
+ .bp-app .sts-floating-dock{padding:7px 10px max(7px,env(safe-area-inset-bottom))}
+ .bp-app .sts-floating-dock .dock-row{gap:5px;flex-wrap:wrap}
+ .bp-app .sts-floating-dock .land-thumb{display:none}
+ .bp-app .sts-floating-dock .dock-info b{font-size:15px}
+ .bp-app .sts-floating-dock .dock-info small{font-size:11px;line-height:1.25}
+ .bp-app .sts-floating-dock .story-map-goal{display:none}
+ .bp-app .sts-floating-dock .dock-actions{flex:1 0 100%;gap:4px;justify-content:flex-start;flex-wrap:wrap}
+ .bp-app .sts-floating-dock .dock-actions button{flex:1;min-height:32px;font-size:12px;padding:5px 7px}
+ .bp-app[data-scene=map] .bp-map-viewport{overflow:visible}
+ .bp-app[data-scene=map] .bp-map-viewport #world-map{min-height:520px!important}
+ /* Only small screens that cannot fit eight stages scroll; never overlap nodes or crop them. */
+ .bp-app[data-scene=map] .bp-stage{overflow-y:auto}
+ .bp-app[data-scene=map] .bp-map-scene{min-height:fit-content}
+}
+@media(max-width:360px){
+ .bp-app #world-map .chart-track .chart-node{width:91px}
+ .bp-app #world-map .chart-track .chart-node .node-art{width:24px}
+ .bp-app #world-map .chart-track .chart-node .node-label{font-size:10px}
+}
+@media(min-width:951px) and (max-height:640px){
+ .bp-app #world-map .chart-track .chart-node .node-art{height:36px}
+ .bp-app .chart-heading{padding:8px 24px}
+ .bp-app .chart-track{inset:73px 25px 8px}
+}
+.bp-app .chart-mobile-foresight{display:none}
+@media(max-width:950px){
+ .bp-app #world-map .chart-track .node-foresight{display:none}
+ .bp-app .chart-mobile-foresight{display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:9px;line-height:10px;color:#f7d58e}
+ .bp-app .chart-node-copy:has(.chart-mobile-foresight) .chart-type{display:none}
+ .bp-app #world-map .chart-track .chart-node .node-art{height:clamp(26px,5vh,34px)}
+ .bp-app .chart-node-copy .node-label{display:-webkit-box!important;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+}
+
+/* 7.2 — direct map interaction and context-only controls. The preview never resizes the chart. */
+.bp-app :is(.hud-btn,.sys-btn,.upgrade-row,.bp-inspector,.progress-actions button)[hidden]{display:none!important}
+.bp-app .map-hp-pill{display:none}
+.bp-app[data-scene=map] .map-hp-pill{display:inline-flex;color:#ffb6a6}
+.bp-app[data-scene=map] :is(.floor-pill,#realm-title){display:none!important}
+.bp-app #world-map .chart-node .chart-confirm{position:absolute;left:50%;top:-11px;transform:translateX(-50%);white-space:nowrap;font:800 11px/1.1 "Viet Sans",system-ui,sans-serif;color:#18271a;padding:4px 7px;border-radius:5px;background:#ffe2a2;border:1px solid #fef0cf;box-shadow:0 2px 6px #0009;pointer-events:none;z-index:8}
+.bp-app #world-map .chart-track .chart-node.selected{z-index:8;border-color:#fff1b8;box-shadow:0 0 0 4px #ebc66083,0 6px 16px #0009}
+.bp-app #world-map .chart-track .chart-node.locked{opacity:.72}
+.bp-app #world-map .chart-track .chart-node.done{opacity:.88}
+.bp-app .bp-map-viewport .sts-floating-dock{flex:0 0 88px;height:88px;min-height:88px;max-height:88px;padding:8px clamp(13px,3vw,36px);overflow:auto;scrollbar-width:thin}
+.bp-app .map-dock-line{width:100%;height:100%;display:flex;align-items:center;justify-content:space-between;gap:15px;max-width:1400px;margin:auto}
+.bp-app .map-dock-info{min-width:0;display:flex;flex-direction:column;gap:3px;flex:1}
+.bp-app .map-dock-info b{font:700 17px/1.25 "Viet Sans",system-ui,sans-serif;color:#f6e4bd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp-app .map-dock-kind{font-size:12px;color:#b8c6b8;font-weight:500}
+.bp-app .map-dock-info small{font:500 12px/1.3 "Viet Sans",system-ui,sans-serif;color:#e4dfca;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp-app .map-dock-info .map-dock-route{color:#a8d8c1}
+.bp-app .map-dock-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none}
+.bp-app .map-dock-hint{font-size:12px;color:#f2d89d;font-weight:700;max-width:210px;line-height:1.3;text-align:right}
+.bp-app .map-dock-controls .activity-btn{font-size:12px;min-height:34px;padding:5px 9px;white-space:nowrap}
+.bp-app[data-scene=room][data-map-arrange=yes] .bp-play-scene{grid-template-columns:minmax(0,900px);justify-content:center}
+.bp-app[data-scene=room][data-map-arrange=yes] .bp-activity-zone{display:none!important}
+.bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone{padding-inline:clamp(0px,1vw,12px)}
+.bp-app[data-scene=room][data-map-arrange=yes] .bp-inspector{max-height:120px}
+@media(max-width:950px){
+ .bp-app #world-map .chart-node .chart-confirm{font-size:9px;padding:3px 4px;top:-10px}
+ .bp-app .bp-map-viewport .sts-floating-dock{height:132px;min-height:132px;max-height:132px;flex-basis:132px;padding:7px 10px}
+ .bp-app .map-dock-line{flex-direction:column;align-items:stretch;justify-content:center;gap:5px}
+ .bp-app .map-dock-info{flex:0 1 auto;gap:2px}
+ .bp-app .map-dock-info b{font-size:14px}
+ .bp-app .map-dock-kind{font-size:11px}
+ .bp-app .map-dock-info small{font-size:11px;white-space:normal}
+ .bp-app .map-dock-controls{justify-content:flex-start;flex-wrap:wrap;gap:4px}
+ .bp-app .map-dock-hint{font-size:11px;max-width:none;text-align:left;flex:1}
+ .bp-app .map-dock-controls .activity-btn{min-height:32px;padding:4px 7px;font-size:11px}
+ .bp-app[data-scene=room][data-map-arrange=yes] .bp-inventory-zone{padding-inline:0}
+ .bp-app[data-scene=room][data-map-arrange=yes] .bp-inspector{max-height:none}
+}
+
+/* 7.3 — terrain atlas, freestanding landmarks and branching footpaths. */
+.bp-app #world-map .chart-landscape{background-size:100% 100%;background-position:center;filter:saturate(.87) contrast(1.03)}
+.bp-app #world-map .chart-landscape:after{background:linear-gradient(180deg,#14372a60 0%,transparent 20%,transparent 88%,#2430273a 100%)}
+.bp-app #world-map[data-land="bien-dong"] .chart-landscape:after{background:linear-gradient(120deg,#436d882b,#b8d1d522)}
+.bp-app #world-map[data-land="phong-chau"] .chart-landscape:after{background:linear-gradient(120deg,#475b2a24,#c5a05e28)}
+.bp-app #world-map[data-land="dam-giao-long"] .chart-landscape:after{background:linear-gradient(120deg,#526a5e2f,#65567428)}
+.bp-app .chart-heading{background:linear-gradient(90deg,#18352af7,#21382ce8);border-bottom:2px solid #b49a62;box-shadow:0 3px 12px #18251945}
+.bp-app .chart-track{inset:101px 34px 15px}
+.bp-app .chart-track .map-path-shadow{stroke:#3b4d3a;stroke-width:5;opacity:.5}
+.bp-app .chart-track .map-path{stroke:#f5e9cb;stroke-width:2.6;stroke-dasharray:5 6;opacity:.9}
+.bp-app .chart-track .map-path.path-open{stroke:#f5ba3a;stroke-width:4;stroke-dasharray:6 6;opacity:1;filter:drop-shadow(0 0 1px #5d431a)}
+.bp-app .chart-track .map-path.path-future{stroke:#177d68;stroke-width:3;stroke-dasharray:5 6;opacity:.95}
+.bp-app .chart-track .map-path.path-done{stroke:#295f46;stroke-width:3.3;stroke-dasharray:none;opacity:1}
+.bp-app .chart-track .map-path.path-selected{stroke:#ffbf25;stroke-width:4.5;stroke-dasharray:none;opacity:1;filter:drop-shadow(0 1px 2px #795922)}
+.bp-app #world-map .chart-track .chart-node,
+.bp-app #world-map .chart-track .chart-node:is(.locked,.done,.current,.boss,.available,.selected):not(:disabled),
+.bp-app #world-map .chart-track .chart-node.available:hover{width:clamp(74px,8vw,112px);height:99px;min-height:0;padding:0;transform:translate(-50%,-66%);border:0;border-radius:0;background:none;box-shadow:none;filter:none;opacity:1;display:block;overflow:visible;transition:filter .15s}
+.bp-app #world-map .chart-track .chart-node .node-art{position:absolute;left:50%;bottom:34%;transform:translateX(-50%);width:100%;height:64px;filter:drop-shadow(0 3px 2px #1c2e1f80);z-index:2}
+.bp-app #world-map .chart-track .chart-node .node-art img{width:100%;height:100%;max-width:none;object-fit:contain;object-position:center bottom}
+.bp-app #world-map .chart-track .chart-node.boss .node-art{height:82px;width:120%}
+.bp-app #world-map .chart-track .chart-node.current .node-art{height:78px}
+.bp-app #world-map .chart-track .chart-node .map-stone{position:absolute;left:50%;top:66%;transform:translate(-50%,-50%);width:34px;height:15px;border-radius:50%;background:radial-gradient(ellipse,#b9b5a0 28%,#8d927f 31%,#e2d8b8 63%,#5c604c 67%);border:1px solid #586252;box-shadow:0 2px 3px #29362966;z-index:1}
+.bp-app #world-map .chart-track .chart-node.available .map-stone{background:radial-gradient(ellipse,#fff2ab 25%,#d0a132 31%,#f7d26c 64%,#765629 70%);width:42px;height:19px;box-shadow:0 0 0 3px #f3c44899,0 2px 5px #67521e}
+.bp-app #world-map .chart-track .chart-node.selected .map-stone{box-shadow:0 0 0 5px #e7a820c0,0 0 13px #f9e38e}
+.bp-app #world-map .chart-track .chart-node.current .map-stone{background:radial-gradient(ellipse,#cbe9a5 28%,#64864b 31%,#aacb72 65%,#385e35 70%);box-shadow:0 0 0 4px #83af6b88}
+.bp-app #world-map .chart-track .chart-node.done .map-stone{background:radial-gradient(ellipse,#c7e5ae 24%,#6b966c 28%,#9ebc86 63%,#365c40 70%)}
+.bp-app #world-map .chart-track .chart-node.selected .node-art,.bp-app #world-map .chart-track .chart-node.available:hover .node-art{filter:drop-shadow(0 0 6px #ffe294) drop-shadow(0 3px 3px #624513)}
+.bp-app #world-map .chart-track .chart-node.locked .node-art{opacity:.86;filter:saturate(.75) drop-shadow(0 3px 2px #28342265)}
+.bp-app #world-map .chart-track .chart-node.off-route .node-art{opacity:.36;filter:grayscale(.5)}
+.bp-app #world-map .chart-track .chart-node.off-route .map-stone{opacity:.55}
+.bp-app #world-map .chart-track .chart-node .chart-node-copy{position:absolute;top:77%;left:50%;transform:translateX(-50%);width:max-content;max-width:115%;gap:1px;text-align:center;align-items:center}
+.bp-app #world-map .chart-track .chart-node .node-label{font:700 11px/1.2 "Viet Sans",system-ui,sans-serif;color:#263c31;background:#f5e9cce9;border:1px solid #988b64;padding:2px 5px;border-radius:3px;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;display:none!important}
+.bp-app #world-map .chart-track .chart-node:is(.available,.current,.selected,.boss) .node-label{display:block!important}
+.bp-app #world-map .chart-track .chart-node .chart-type{font:750 10px/1.1 "Viet Sans",system-ui,sans-serif;color:#243c2b;background:#e9dfbcd9;border-radius:3px;padding:2px 4px;white-space:nowrap;text-shadow:none}
+.bp-app #world-map .chart-track .chart-node .chart-type.type-boss,.bp-app #world-map .chart-track .chart-node .chart-type.type-elite{color:#843b29}
+.bp-app #world-map .chart-track .chart-node .chart-type.type-merchant{color:#205e51}
+.bp-app #world-map .chart-track .chart-node .chart-type.type-rest{color:#305e35}
+.bp-app #world-map .chart-track .chart-node .chart-type.type-event{color:#674c74}
+.bp-app #world-map .chart-track .chart-node.available .node-label{background:#fff0b7;border-color:#b98b26;color:#4b3821}
+.bp-app #world-map .chart-track .chart-node.off-route .chart-type{opacity:.45}
+.bp-app #world-map .chart-track .chart-node .chart-confirm{top:-12px;background:#fff0ab;color:#503919;z-index:10}
+.bp-app #world-map .chart-track .chart-node:is(.available,.selected):focus-visible{outline:2px solid #765627;outline-offset:3px}
+.bp-app .rest-showcase{display:flex;flex-direction:column;gap:14px}
+.bp-app .rest-landscape{height:clamp(160px,36vh,365px);position:relative;background-size:cover;background-position:center;border:1px solid #b08e55;border-radius:9px;overflow:hidden;box-shadow:0 5px 12px #0005}
+.bp-app .rest-landscape>div{position:absolute;left:0;right:0;bottom:0;display:flex;justify-content:space-between;align-items:center;padding:15px 17px;background:linear-gradient(0deg,#14251bee,transparent);color:#f8e6b5;font:700 16px "Viet Sans",system-ui,sans-serif}
+.bp-app .rest-showcase .choice-row{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.bp-app .rest-showcase .choice-card{min-height:87px;padding:12px 14px}
+@media(min-width:951px){.bp-app[data-scene="room"] .bp-inventory-zone{min-height:0;height:100%;overflow-y:auto;scrollbar-width:thin}.bp-app[data-scene="room"] .bp-bag-wrap{flex:1 1 220px;min-height:185px;max-height:calc(100dvh - 370px)}.bp-app .bp-char-dock{flex-shrink:0}.bp-app .bp-hero-stand img{max-height:100%;object-fit:contain}}
+@media(max-width:950px){
+ .bp-app[data-scene=map] .bp-map-viewport #world-map{min-height:620px!important}
+ .bp-app .chart-track{inset:88px 5px 15px}
+ .bp-app #world-map .chart-track .chart-node,.bp-app #world-map .chart-track .chart-node:is(.locked,.done,.current,.boss,.available,.selected):not(:disabled),.bp-app #world-map .chart-track .chart-node.available:hover{width:clamp(52px,19vw,86px);height:66px;transform:translate(-50%,-61%)}
+ .bp-app #world-map .chart-track .chart-node .node-art{width:95%;height:39px;bottom:39%}
+ .bp-app #world-map .chart-track .chart-node.boss .node-art,.bp-app #world-map .chart-track .chart-node.current .node-art{height:49px}
+ .bp-app #world-map .chart-track .chart-node .map-stone{top:61%;width:23px;height:10px}
+ .bp-app #world-map .chart-track .chart-node.available .map-stone{width:29px;height:12px}
+ .bp-app #world-map .chart-track .chart-node .chart-node-copy{top:72%;max-width:100%}
+ .bp-app #world-map .chart-track .chart-node .node-label{font-size:9px;padding:1px 3px}
+ .bp-app #world-map .chart-track .chart-node .chart-type{font-size:9px;padding:1px 3px}
+ .bp-app #world-map .chart-track .chart-node .chart-confirm{font-size:9px;padding:2px 3px;top:-9px}
+ .bp-app .rest-landscape{height:clamp(125px,26vh,240px)}
+}
+@media(max-width:560px){.bp-app .rest-showcase .choice-row{grid-template-columns:1fr}.bp-app .rest-showcase .choice-card{min-height:66px}}
+
+/* 7.3.1 — expanded, independently pannable atlas, with quiet distant trails. */
+.bp-app #world-map .chart-heading{height:76px;padding:8px clamp(12px,2vw,35px);grid-template-columns:minmax(140px,1fr) auto minmax(185px,1fr)}
+.bp-app #world-map .chart-progress{grid-template-columns:auto auto;align-items:center;column-gap:12px}
+.bp-app #world-map .chart-progress .chart-center{grid-column:1;grid-row:1/3;border:1px solid #c9b28288;background:#243e31;color:#f4e5bd;border-radius:5px;padding:7px 12px;font:700 12px "Viet Sans",system-ui,sans-serif;cursor:pointer}
+.bp-app #world-map .chart-progress-track{grid-column:2}
+.bp-app #world-map .chart-scroll{position:absolute;inset:76px 0 0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#6d806c #d4c6a3;cursor:grab;touch-action:pan-x pan-y;user-select:none}
+.bp-app #world-map .chart-scroll.dragging,.bp-app #world-map .chart-scroll.dragging *{cursor:grabbing!important}
+.bp-app #world-map .chart-world{position:relative;width:max(3100px,165%);height:max(1000px,132%);overflow:hidden;background:#b6b997}
+.bp-app #world-map .chart-landscape{background-size:cover;background-position:center;filter:saturate(.63) contrast(.89)}
+.bp-app #world-map .chart-landscape:after{background:linear-gradient(0deg,#e4dfc229,#e4dfc229)}
+.bp-app #world-map .chart-track{inset:22px 28px 22px}
+.bp-app #world-map .chart-track .map-path-shadow{opacity:0}
+.bp-app #world-map .chart-track .map-path-shadow.near-path{stroke:#534e36;stroke-width:5;opacity:.46}
+.bp-app #world-map .chart-track .map-path{stroke:#514d38;stroke-width:1.6;stroke-dasharray:3 8;opacity:.26;filter:none}
+.bp-app #world-map .chart-track .map-path.path-away{opacity:.07}
+.bp-app #world-map .chart-track .map-path.path-future{stroke:#446e56;opacity:.30;stroke-width:1.8}
+.bp-app #world-map .chart-track .map-path.path-next{stroke:#176951;opacity:.86;stroke-width:2.5;stroke-dasharray:6 6}
+.bp-app #world-map .chart-track .map-path.path-open{stroke:#ffd259;stroke-width:3.8;opacity:1;stroke-dasharray:7 6;filter:drop-shadow(0 0 1px #76541d)}
+.bp-app #world-map .chart-track .map-path.path-selected{stroke:#ffcb3c;stroke-width:4;opacity:1;stroke-dasharray:none}
+.bp-app #world-map .chart-track .map-path.path-done{stroke:#37684c;stroke-width:3;opacity:.85;stroke-dasharray:none}
+.bp-app #world-map .chart-track .chart-node,.bp-app #world-map .chart-track .chart-node:is(.locked,.done,.current,.boss,.available,.selected):not(:disabled),.bp-app #world-map .chart-track .chart-node.available:hover{width:116px;height:118px;min-height:0;transform:translate(-50%,-64%);font-size:12px}
+.bp-app #world-map .chart-track .chart-node .node-art{position:absolute;top:auto;bottom:36%;left:50%;width:90px;height:66px;transform:translateX(-50%);z-index:2;display:block;pointer-events:none;transition:none}
+.bp-app #world-map .chart-track .chart-node .node-art img{position:static;width:100%;height:100%;max-width:100%;max-height:100%;object-fit:contain;object-position:center bottom;pointer-events:none}
+.bp-app #world-map .chart-track .chart-node:is(.boss,.current) .node-art{width:104px;height:85px}
+.bp-app #world-map .chart-track .chart-node.locked:not(.boss) .node-art{opacity:.59;filter:saturate(.55)}
+.bp-app #world-map .chart-track .chart-node.off-route .node-art{opacity:.22;filter:grayscale(.8)}
+.bp-app #world-map .chart-track .chart-node .map-stone{top:64%;z-index:1}
+.bp-app #world-map .chart-track .chart-node .chart-node-copy{top:76%;bottom:auto;z-index:4;display:flex;flex-direction:column;align-items:center;gap:2px;width:max-content;max-width:138px;pointer-events:none}
+.bp-app #world-map .chart-track .chart-node .node-label{font-size:12px;line-height:1.22;text-align:center;max-width:138px;margin:0;background:#f7edcf;border:1px solid #948057;color:#28372b}
+.bp-app #world-map .chart-track .chart-node .chart-type{font-size:11px;line-height:1.2;padding:2px 5px;background:#f2ead1e8;color:#344533;text-align:center}
+.bp-app #world-map .chart-track .chart-node:is(.available,.current) .chart-type{background:#274335;color:#fcf1d2}
+.bp-app #world-map .chart-track .chart-node.locked:not(.boss) .chart-type{opacity:.65;font-size:10px}
+.bp-app #world-map .chart-track .chart-node.off-route .chart-node-copy{opacity:.4}
+.bp-app #world-map .chart-track .chart-node .chart-confirm{top:-12px;color:#3e2b14;font-size:12px}
+.bp-app #world-map .chart-track .chart-node .node-foresight{z-index:5}
+.bp-app #world-map .chart-pan-hint{position:absolute;bottom:15px;right:16px;font:600 11px "Viet Sans",system-ui,sans-serif;color:#f4ead0;background:#24392ce8;border-radius:4px;padding:6px 9px;pointer-events:none;z-index:2}
+@media(max-width:950px){
+ .bp-app[data-scene=map] .bp-map-viewport #world-map{min-height:360px!important}
+ .bp-app #world-map .chart-heading{height:88px;padding:5px 9px;grid-template-columns:1fr auto;gap:3px}
+ .bp-app #world-map .chart-progress{grid-template-columns:auto auto;min-width:0;gap:2px 6px}
+ .bp-app #world-map .chart-progress .chart-center{font-size:10px;padding:5px 6px}
+ .bp-app #world-map .chart-legend{font-size:10px;gap:8px}
+ .bp-app #world-map .chart-scroll{inset:88px 0 0}
+ .bp-app #world-map .chart-world{width:max(520px,120%);height:max(1900px,180%)}
+ .bp-app #world-map .chart-track{inset:20px 12px}
+ .bp-app #world-map .chart-track .chart-node,.bp-app #world-map .chart-track .chart-node:is(.locked,.done,.current,.boss,.available,.selected):not(:disabled),.bp-app #world-map .chart-track .chart-node.available:hover{width:88px;height:90px;transform:translate(-50%,-64%)}
+ .bp-app #world-map .chart-track .chart-node .node-art{width:65px;height:48px;bottom:36%}
+ .bp-app #world-map .chart-track .chart-node:is(.boss,.current) .node-art{width:78px;height:64px}
+ .bp-app #world-map .chart-track .chart-node .chart-node-copy{top:75%;max-width:108px}
+ .bp-app #world-map .chart-track .chart-node .node-label{font-size:10px;max-width:108px}
+ .bp-app #world-map .chart-track .chart-node .chart-type{font-size:10px}
+ .bp-app #world-map .chart-track .chart-node .chart-confirm{font-size:10px}
+ .bp-app #world-map .chart-pan-hint{font-size:10px;bottom:12px;right:12px}
+}
+
+/* 7.4–7.7: compact danger marks; do not add more cards to the atlas. */
+.bp-app #world-map .chart-track .chart-node .enemy-stars{font:800 11px/1.1 "Viet Sans",system-ui,sans-serif;letter-spacing:1px;color:#fff0b4;background:#513e26e8;padding:2px 5px;border-radius:3px;white-space:nowrap;box-shadow:0 1px 2px #29251b44}
+.bp-app #world-map .chart-track .chart-node .enemy-stars.stars-4,.bp-app #world-map .chart-track .chart-node .enemy-stars.stars-5{color:#ffe4af;background:#793c2be6}
+.bp-app #world-map .chart-track .chart-node.locked .enemy-stars{opacity:.7}
+.bp-app #world-map .chart-track .chart-node.current .enemy-stars,.bp-app #world-map .chart-track .chart-node:is(.done,.off-route) .enemy-stars{display:none}
+@media(max-width:950px){.bp-app #world-map .chart-track .chart-node .enemy-stars{font-size:10px;padding:1px 3px;letter-spacing:.3px}}
+
+/* v8.0: compact account panel and clear beta status */
+.beta-start-tools{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:10px 0}
+.beta-dialog{width:min(760px,calc(100vw - 24px));max-height:88dvh;color:#f4e3ba;background:#172e28;border:1px solid #ab925e;border-radius:12px;padding:20px;box-shadow:0 20px 80px #0009;overflow:auto}
+.beta-dialog::backdrop{background:#08130ec2}
+.beta-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+.beta-header h2{font-size:21px;margin:0}
+.beta-body{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.beta-panel{background:#10251f;padding:14px;border:1px solid #50674c;border-radius:8px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.beta-panel h3,.beta-panel p{margin:0;line-height:1.5}
+.beta-panel input{width:100%;padding:9px;border:1px solid #8c805a;border-radius:5px;background:#0d201b;color:#ffecc9;font:inherit;box-sizing:border-box}
+.beta-actions{display:flex;flex-wrap:wrap;gap:8px}
+.beta-status{min-height:1.3em;color:#f1cb7d}
+.beta-table{width:100%;border-collapse:collapse;font-size:13px}
+.beta-table td,.beta-table th{text-align:left;padding:6px 3px;border-bottom:1px solid #52614d;overflow-wrap:anywhere}
+#daily-mode-note{color:#f1cb7d;font-size:13px}
+@media(max-width:550px){.beta-dialog{padding:12px}.beta-header h2{font-size:17px}}
+
+.bp-app #world-map .chart-track .chart-node .enemy-stars.stars-6{color:#fff3bf;background:#842e65;border:1px solid #f3b8de;box-shadow:0 0 8px #b85097}

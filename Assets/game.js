@@ -1,7 +1,18 @@
 (() => {
 'use strict';
 const $ = id => document.getElementById(id);
-const STORE_KEY = 'tuiCanKhon_giangho_v045'; // Keep existing saves compatible.
+const NORMAL_STORE_KEY='tuiCanKhon_giangho_v045';
+const vnDate=()=>new Date(Date.now()+7*3600000).toISOString().slice(0,10);
+const dailyParam=typeof location!=='undefined'?new URLSearchParams(location.search).get('daily'):null;
+const DAILY_DATE=dailyParam&&/^\d{4}-\d{2}-\d{2}$/.test(dailyParam)&&dailyParam===vnDate()?dailyParam:null;
+const STORE_KEY=DAILY_DATE?'dauThieng_daily_'+DAILY_DATE:NORMAL_STORE_KEY;
+function dailySeed(date){let h=2166136261;for(const ch of date+'|DauThieng8')h=Math.imul(h^ch.charCodeAt(0),16777619);return h>>>0;}
+let dailyRng=DAILY_DATE?dailySeed(DAILY_DATE):0,dailyInitializing=false;
+function gameRandom(){if(!DAILY_DATE)return Math.random();dailyRng=(Math.imul(dailyRng,1664525)+1013904223)>>>0;return dailyRng/4294967296;}
+function dailyHero(date){return SECTS[dailySeed(date)%SECTS.length].id;}
+function dailyResult(r=current()){const cleared=Math.min(4,storyRecovered(r).size),steps=Math.min(28,cleared*7+(r.phase==='victory'?0:Math.max(0,r.completed.length-1)));return {date:DAILY_DATE,hero:r.sectId,cleared,steps,won:cleared===4,finished:r.phase==='defeat'||cleared===4};}
+function dailyMenu(){if(typeof location==='undefined')return;if(DAILY_DATE){location.href=location.pathname;return;}const date=vnDate(),hero=sectFor(dailyHero(date));if(confirm('Thử thách '+date+' · '+hero.name+' · Hành trang mặc định, tiến trình riêng. Vào thử thách?'))location.href=location.pathname+'?daily='+date;}
+
 const LEGACY_STORE_KEY = 'tuiCanKhon_giangho_v03';
 const SHAPES = {
  dot:[[0,0]], v2:[[0,0],[0,1]], h2:[[0,0],[1,0]], v3:[[0,0],[0,1],[0,2]], h3:[[0,0],[1,0],[2,0]],
@@ -186,21 +197,30 @@ const POTIONS={
  cleanse_pot:{id:'cleanse_pot',name:'Linh Lộ Giải Độc',icon:'💧',color:'#68d6b2',price:8,desc:'Xóa sạch Độc & Cháy, giải khóa đồ bị mê hoặc và hồi +14 HP.'}
 };
 const POTION_IDS=Object.keys(POTIONS);
-function randomPotionId(){return POTION_IDS[Math.floor(Math.random()*POTION_IDS.length)];}
+function randomPotionId(){return POTION_IDS[Math.floor(gameRandom()*POTION_IDS.length)];}
 function grantPotion(r=current(),id=null){
  r.potions??=[];if(r.potions.length>=3)return null;
  const pid=id&&POTIONS[id]?id:randomPotionId();
  r.potions.push(pid);return POTIONS[pid];
 }
+function potionBlocked(r,pid){
+ if(!r||r.phase!=='battle'||!r.combat||r.hp<=0||!r.enemy||r.enemy.hp<=0)return 'Chỉ dùng trong trận.';
+ const c=r.combat;
+ if(pid==='hp_pot'&&r.hp>=stats().hpMax)return 'Đã đầy máu.';
+ if(pid==='shield_pot'&&(c.shield||0)>=60)return 'Khiên đã tối đa.';
+ if(pid==='qi_pot'&&(c.energy||0)>=(c.energyMax||12))return 'Đã đầy thể lực.';
+ if(pid==='cleanse_pot'&&r.hp>=stats().hpMax&&!c.poison&&!c.rivalBurn&&!c.heroStun&&!(c.skills||[]).some(k=>(k.disabledUntil||0)>c.t))return 'Không cần giải độc hay hồi máu.';
+ return '';
+}
 function usePotion(idx){
  const r=current();if(!r||r.phase!=='battle'||!r.combat||r.hp<=0||!r.enemy||r.enemy.hp<=0)return;
- r.potions??=[];const pid=r.potions[idx];const p=POTIONS[pid];if(!p)return;
+ r.potions??=[];const pid=r.potions[idx];const p=POTIONS[pid];if(!p)return;const blocked=potionBlocked(r,pid);if(blocked){toast(blocked);return;}
  r.potions.splice(idx,1);
- const c=r.combat,s=stats(),e=r.enemy;
+ const c=r.combat,s=stats(),e=r.enemy;c.feedback={block:0,enemyBlock:0,heal:0};c.last=[];r.battleDamageToEnemy=0;r.battleDamageToHero=0;r.battleCrit=false;r.battleShake=false;r.heroFx=null;r.enemyFx=null;r.battleAction='idle';
  let flash='';
  if(pid==='hp_pot'){
   const amt=32+Math.max(0,(r.region-1)*4);
-  const gained=Math.min(s.hpMax-r.hp,amt);r.hp+=gained;c.totals.healing+=gained;
+  const gained=Math.min(s.hpMax-r.hp,amt);r.hp+=gained;c.totals.healing+=gained;c.feedback.heal=gained;
   flash=`🧪 +${gained} HP!`;playCue('heal');
   addLog(`Dùng ${p.name}: hồi ngay +${gained} HP!`,'good');
  }else if(pid==='shield_pot'){
@@ -216,9 +236,9 @@ function usePotion(idx){
   c.burnStacks=(c.burnStacks||0)+4;
   const detNeed=carries(r,'ember_core')?4:6;
   if(c.burnStacks>=detNeed&&e.hp>0){
-   const boom=c.burnStacks*4;c.burnStacks=0;e.hp=Math.max(0,e.hp-boom);c.totals.damage+=boom;
-   r.battleShake=true;flash=`🔥 NỔ HỎA DIỄM -${boom}!`;
-   addLog(`Dùng ${p.name}: Kích nổ Hỏa Diễm gây ${boom} sát thương!`,'good');
+   const boom=c.burnStacks*4;c.burnStacks=0;const block=Math.min(c.enemyShield||0,boom);c.enemyShield=Math.max(0,(c.enemyShield||0)-block);const dealt=Math.min(e.hp,boom-block);e.hp-=dealt;c.totals.damage+=dealt;c.feedback.enemyBlock=block;c.feedback.enemyBreak=block>0&&c.enemyShield===0;c.last.push({name:'Kích nổ Hỏa Diễm',kind:'fire',value:dealt,damage:true});r.battleDamageToEnemy=dealt;r.heroFx='fire';r.battleAction=dealt?'hero-attack':'idle';
+   r.battleShake=true;flash=`🔥 NỔ HỎA DIỄM -${dealt}!`;
+   addLog(`Dùng ${p.name}: Kích nổ gây ${dealt} sát thương${block?' · địch chặn '+block:''}!`,'good');
   }else{
    flash='🔥 +4 HỎA DIỄM!';
    addLog(`Dùng ${p.name}: gieo 4 tầng Hỏa Diễm lên ${e.name}!`,'good');
@@ -227,30 +247,30 @@ function usePotion(idx){
  }else if(pid==='cleanse_pot'){
   c.poison=0;c.rivalBurn=0;c.heroStun=0;
   for(const sk of (c.skills||[]))sk.disabledUntil=0;
-  const gained=Math.min(s.hpMax-r.hp,14);r.hp+=gained;c.totals.healing+=gained;
+  const gained=Math.min(s.hpMax-r.hp,14);r.hp+=gained;c.totals.healing+=gained;c.feedback.heal=gained;
   flash=`💧 GIẢI ĐỘC +${gained} HP!`;playCue('cleanse');
   addLog(`Dùng ${p.name}: xóa toàn bộ độc/cháy/mê hoặc và hồi +${gained} HP!`,'good');
  }
  r.potionFlash={text:flash,at:Date.now(),color:p.color};
  renderStats();renderActivity();save();
- if(e.hp<=0){scheduleBattle(()=>finishBattle(true),650);}
+ if(e.hp<=0){if(state.battlePaused)finishBattle(true);else scheduleBattle(()=>finishBattle(true),650);}
 }
 function renderPotionBelt(r){
  const pots=r.potions||[];
  return `<div class="potion-belt" aria-label="Thanh Thuốc Chủ Động">${[0,1,2].map(i=>{
   const pid=pots[i],p=pid?POTIONS[pid]:null;
   if(!p)return `<span class="potion-slot empty" title="Ô Thuốc trống (nhặt sau trận hoặc mua tại Chợ)"><i>○</i></span>`;
-  const active=r.phase==='battle'&&r.hp>0&&r.enemy?.hp>0;
-  return `<button type="button" class="potion-slot filled" data-use-potion="${i}" style="--pot:${p.color}" ${active?'':'disabled'} title="[Phím ${i+1}] ${esc(p.name)}: ${esc(p.desc)}"><kbd class="potion-kbd">${i+1}</kbd><span>${p.icon}</span><small>${esc(p.name.split(' ').slice(-1)[0])}</small></button>`;
+  const reason=potionBlocked(r,pid),active=!reason;
+  return `<button type="button" class="potion-slot filled" data-use-potion="${i}" style="--pot:${p.color}" ${active?'':'disabled'} title="[Phím ${i+1}] ${esc(p.name)}: ${esc(p.desc)}${reason?' · '+esc(reason):''}"><kbd class="potion-kbd">${i+1}</kbd><span>${p.icon}</span><small>${esc(p.name.split(' ').slice(-1)[0])}</small></button>`;
  }).join('')}</div>`;
 }
 const ACT_LAND_NAMES=['Hồ Tây','Biển Đông','Phong Châu','Đầm Giao Long'];
 const GAME_TITLE='Dấu Thiêng';
-const STORY_PROLOGUE='Đêm trước hội làng, tiếng trống đồng bỗng tắt. Bốn dấu thiêng gìn giữ sông núi bị vỡ, yêu quái từ rừng sâu và đáy nước tràn về. Rùa Vàng mang tới một tấm bản đồ rách và gửi lời nhờ cậy đến các vị anh hùng trong truyền thuyết Việt. Họ được nhờ tìm lại bốn dấu thiêng.';
+const STORY_PROLOGUE='Đêm trước hội làng, tiếng trống đồng bỗng tắt. Bốn dấu thiêng gìn giữ sông núi vỡ vụn. Khi bạn, một người anh hùng chưa được ghi tên trong sử sách, đến bên bờ nước tìm lời giải, Rùa Vàng hiện lên, chỉ cho bạn con đường tìm lại bốn dấu. Ngài ban cho bạn phép hóa thân thành những nhân vật trong truyền thuyết, mượn hình hài, tài nghệ và sức mạnh của họ. Bạn tự chọn một hóa thân rồi lên đường; người làm nên câu chuyện vẫn chính là bạn.';
 const STORY_FRAMES=[
  {file:'01-tieng-trong.webp',title:'Tiếng trống lặng',alt:'Đình làng thắp đèn trước hội, người dân đứng quanh chiếc trống đồng.',text:'Đêm trước hội làng, tiếng trống đồng bỗng tắt. Không ai hiểu vì sao.'},
  {file:'02-bon-dau.webp',title:'Bốn dấu thất lạc',alt:'Bốn mảnh dấu sáng rực vỡ ra giữa màn sương đen.',text:'Bốn dấu thiêng gìn giữ sông núi vỡ vụn. Yêu quái từ rừng sâu và đáy nước tràn về.'},
- {file:'03-rua-vang.webp',title:'Lời gọi từ Rùa Vàng',alt:'Rùa Vàng nổi lên bên đầm sen dưới ánh trăng và trao tấm bản đồ rách.',text:'Rùa Vàng gửi lời nhờ cậy đến các vị anh hùng đất Việt: tìm lại bốn dấu thiêng, trả bình yên về cho làng biển.'}
+ {file:'03-rua-vang.webp',title:'Ơn ban của Rùa Vàng',alt:'Rùa Vàng nổi lên bên đầm sen dưới ánh trăng, đối diện người anh hùng.',text:'Rùa Vàng hiện lên, chỉ cho bạn đường tìm lại bốn dấu thiêng. Ngài phán: “Ta ban cho con phép hóa thân. Hãy chọn lấy hình hài và tài nghệ của một vị trong truyền thuyết, rồi tự mình lên đường cứu dân.”'}
 ];
 let storyCinema=null;
 function drawStoryCinema(){
@@ -262,7 +282,7 @@ function drawStoryCinema(){
  $('cinema-caption').textContent=f.text;
  $('cinema-page').textContent=(i+1)+' / '+STORY_FRAMES.length;
  $('cinema-prev').disabled=i===0;
- $('cinema-next').textContent=i===STORY_FRAMES.length-1?(storyCinema.remember?'Chọn tướng →':'Kết thúc'):'Tiếp theo →';
+ $('cinema-next').textContent=i===STORY_FRAMES.length-1?(storyCinema.remember?'Chọn hóa thân →':'Kết thúc'):'Tiếp theo →';
 }
 function openStoryCinema({remember=false,onFinish=null}={}){
  if(storyCinema)return;
@@ -275,7 +295,7 @@ function openStoryCinema({remember=false,onFinish=null}={}){
 function closeStoryCinema(){
  if(!storyCinema)return;
  const session=storyCinema;storyCinema=null;$('story-cinema').hidden=true;
- if(session.remember){state.meta.storyIntroSeen=true;save();}
+ if(session.remember){state.meta.storyIntroSeen=true;state.meta.storyIntroVersion=2;save();}
  if(session.resumeBattle&&current()?.phase==='battle'&&$('start-screen').hidden&&!state.battlePaused)startAutoBattle();
  if(session.onFinish)session.onFinish();
  else session.focus?.focus?.();
@@ -287,7 +307,7 @@ function stepStoryCinema(n){
 }
 function beginHeroSelection(force){
  if(current()?.phase==='battle'){chooseSect(force);return;}
- if(!state.meta.storyIntroSeen)openStoryCinema({remember:true,onFinish:()=>chooseSect(force)});
+ if(!state.meta.storyIntroSeen||state.meta.storyIntroVersion!==2)openStoryCinema({remember:true,onFinish:()=>chooseSect(force)});
  else chooseSect(force);
 }
 function startJourneyStory(){openChapterStory(true,true);}
@@ -299,14 +319,32 @@ const STORY_ACTS=[
  {name:'Đầm Giao Long',title:'Ngọn đèn bên bờ đầm',seal:'Dấu Đò',enemy:'Thuồng Luồng Long Uyên',art:'dam-giao-long',intro:'Ở bến đò cuối cùng, tiếng gọi từ hai bờ không còn gặp nhau. Thuồng Luồng giữ Dấu Đò dưới vực nước; bốn dấu chỉ có thể nối lại khi đầm yên.',goal:'Thu hồi Dấu Đò và nối lại bốn dấu thiêng.',ending:'Bốn dấu hòa vào thân trống cũ. Tiếng trống vọng qua núi, làng và biển; người dân lại tìm được đường về.',next:'Con đường về nhà đã mở. Những miền xa hơn vẫn còn cần người giúp đỡ.',boss:'Bến đò này đã quên tiếng người. Dấu Đò sẽ ở lại dưới đáy đầm cùng ta.'}
 ];
 const HERO_MOTIVES={
- sword:'Gióng muốn những đứa trẻ trong làng lại được lớn lên bên ruộng lúa yên lành.',
- fire:'Lạc Long Quân nghe lời cầu cứu của người dân ven biển và quyết tìm nguồn cơn sóng dữ.',
- alchemy:'Mẫu Liễu Hạnh muốn dứt tai ương, chữa lành những người đã chịu khổ.',
- guard:'Sơn Tinh rời núi để bảo vệ nguồn nước, bờ đê và dân làng.',
- ice:'Thủy Tinh nghe dòng nước đổi khác và quyết ngăn yêu quái lợi dụng sức nước hại dân.',
- talisman:'Chử Đồng Tử lên đường để những bến sông lại có người buôn bán, gặp gỡ.'
+ sword:'Bạn mượn hình hài và sức mạnh của Thánh Gióng, mang theo chí khí làng Phù Đổng trên đường bảo vệ dân làng.',
+ fire:'Bạn hóa thân thành Lạc Long Quân, mang sức mạnh của rồng để chống yêu quái và cứu những làng ven biển.',
+ alchemy:'Bạn hóa thân thành Mẫu Liễu Hạnh, lấy tài nghệ chữa lành để cứu dân khỏi tai ương.',
+ guard:'Bạn hóa thân thành Sơn Tinh, mượn sức núi non để bảo vệ bờ đê và nguồn nước.',
+ ice:'Bạn hóa thân thành Thủy Tinh, dùng sức nước để ngăn những kẻ lợi dụng dòng sông làm hại dân.',
+ talisman:'Bạn hóa thân thành Chử Đồng Tử, mang phép nhiệm màu để nối lại những bến sông và đường buôn.'
 };
-function storyAct(r=current()){return STORY_ACTS[(r?.region||1)-1]||null;}
+const REGION_VARIANTS=[
+ {id:'ho-tay',chapter:1,base:0},
+ {id:'co-loa',chapter:1,base:0,name:'Thành Cổ Loa',art:'phong-chau',enemy:'Ảo Hồ Thành Ốc',title:'Bóng cáo bên thành đất',intro:'Dấu Sen thất lạc bên những vòng thành đất. Một bóng cáo dùng sương che lối về xóm.',goal:'Tìm Dấu Sen, giải tỏa sương quanh thành.',ending:'Sương tan khỏi vòng thành, dân làng lại mở cổng.',boss:'Những vòng thành này sẽ giữ ngươi mãi mãi.',places:['Bờ Thành','Giếng Cổ','Lũy Tre','Cổng Đất','Xóm Nỏ','Bãi Đồng','Gò Đất','Miếu Giếng','Đường Thành','Bến Thành','Hang Lũy'],extras:['Xóm Đúc','Cầu Gỗ','Bờ Đê','Gò Trống','Vườn Cau','Bãi Cỏ','Đình Thành','Ngõ Tre','Đồi Đất'],mood:'trade'},
+ {id:'bien-dong',chapter:2,base:1},
+ {id:'bach-dang',chapter:2,base:1,name:'Bến Bạch Đằng',art:'bien-dong',enemy:'Ngư Yêu Bãi Cọc',title:'Dòng triều đen',intro:'Nước triều xóa đường giữa những bãi cọc cổ. Dấu Sóng mắc dưới lòng sông.',goal:'Tìm Dấu Sóng và mở đường nước.',ending:'Triều xuống đúng nhịp, thuyền về bến an toàn.',boss:'Dòng triều này theo lệnh ta!',places:['Bãi Cọc','Cửa Sông','Bến Đò','Gò Lau','Xóm Chài','Lạch Bùn','Đồng Bãi','Cầu Ván','Miếu Bến','Cồn Sậy','Vực Triều'],extras:['Bãi Bồi','Xóm Lưới','Bờ Cói','Bến Cũ','Gò Bùn','Cửa Lạch','Bãi Ván','Đảo Lau','Sông Nhánh'],mood:'quiet'},
+ {id:'vinh-rong',chapter:2,base:1,name:'Vịnh Rồng',art:'bien-dong',enemy:'Ngư Vương Hang Vịnh',title:'Sóng giữa đảo đá',intro:'Dấu Sóng bị nuốt vào một hang giữa vịnh. Người chèo đò không còn dám vượt qua đảo.',goal:'Thu hồi Dấu Sóng trong hang vịnh.',ending:'Bầu trời quang trên những hòn đảo, đường thuyền mở lại.',boss:'Hang đá này chẳng có lối trở ra!',places:['Đảo Đá','Bãi Vỏ Ốc','Làng Chài','Vũng Lặng','Hòn Én','Ghềnh Vôi','Hang Nước','Mũi Đá','Bến Vịnh','Cồn Trắng','Hang Rồng'],extras:['Đảo Mây','Bến Dốc','Bãi Trăng','Hòn Cau','Ghềnh Sò','Lạch Sâu','Hang Gió','Mũi Cò','Đảo Sen'],mood:'unrest'},
+ {id:'phong-chau',chapter:3,base:2},
+ {id:'tan-vien',chapter:3,base:2,name:'Núi Tản Viên',art:'phong-chau',enemy:'Mộc Yêu Đỉnh Mây',title:'Rễ cây trên đỉnh núi',intro:'Dấu Cội nằm sâu trong bộ rễ ở sườn núi. Các dòng suối dưới chân đồi đã cạn.',goal:'Giải thoát Dấu Cội và nguồn suối.',ending:'Nước lại chảy xuống ruộng, mây tan trên sườn núi.',boss:'Rễ ta đã giữ chặt cả sườn núi!',places:['Chân Núi','Đồi Sim','Bãi Đá','Miếu Núi','Rừng Dẻ','Cầu Suối','Dốc Mây','Vườn Thuốc','Đồi Cọ','Vách Đá','Gốc Cổ Thụ'],extras:['Đồi Chè','Dốc Gió','Suối Trong','Rặng Tre','Bãi Mây','Miếu Rừng','Gò Đá','Cầu Tre','Đỉnh Cò'],mood:'unrest'},
+ {id:'hoa-lu',chapter:3,base:2,name:'Hoa Lư',art:'phong-chau',enemy:'Cội Yêu Hang Đá',title:'Giếng khô giữa núi',intro:'Rễ đen xuyên qua vách đá và rút nước khỏi thung lũng. Dấu Cội bị giữ dưới hang.',goal:'Giành lại Dấu Cội từ lòng hang.',ending:'Nước trở về đồng ruộng giữa những dãy núi đá.',boss:'Đá và rễ sẽ chôn ngươi vào lòng núi!',places:['Cửa Hang','Đồng Lúa','Vách Vôi','Am Đá','Bến Cạn','Miếu Làng','Hang Dơi','Dốc Trúc','Thung Lũng','Bờ Giếng','Hang Rễ'],extras:['Bãi Cỏ','Xóm Trấu','Cầu Đá','Bến Gốm','Gò Lau','Đồi Trám','Ngõ Núi','Bãi Vôi','Hang Sâu'],mood:'trade'},
+ {id:'dam-giao-long',chapter:4,base:3},
+ {id:'chin-rong',chapter:4,base:3,name:'Miền Chín Rồng',art:'dam-giao-long',enemy:'Thuồng Luồng Chín Lạch',title:'Đò lạc giữa chín dòng',intro:'Dấu Đò bị xoáy nước giấu dưới chín lạch sông. Các xuồng lạc giữa những vườn dừa.',goal:'Lấy Dấu Đò và nối lại bốn dấu thiêng.',ending:'Bốn dấu lại tỏa sáng. Xuồng qua sông, chợ nổi rộn tiếng gọi.',boss:'Chín dòng nước đều nằm trong tay ta!',places:['Bến Dừa','Rạch Sậy','Cầu Khỉ','Xóm Gạo','Chợ Nổi','Vườn Cau','Bãi Bồi','Lạch Lau','Bến Mía','Cồn Trăng','Vực Chín Lạch'],extras:['Rạch Tre','Vườn Gừng','Bến Gốm','Cồn Bần','Xóm Lưới','Bờ Đìa','Đường Xuồng','Xóm Đò','Bãi Dừa'],mood:'festival'}
+];
+function regionVariant(id){return REGION_VARIANTS.find(v=>v.id===id)||null;}
+function validCampaign(plan){return Array.isArray(plan)&&plan.length===4&&plan.every((id,i)=>regionVariant(id)?.chapter===i+1);}
+function campaignPlan(){return [1,2,3,4].map(ch=>{const pool=REGION_VARIANTS.filter(v=>v.chapter===ch);return pool[Math.floor(gameRandom()*pool.length)].id;});}
+function actForRegion(ch,plan){const base=STORY_ACTS[ch-1];if(!base)return null;const v=validCampaign(plan)?regionVariant(plan[ch-1]):null;if(!v?.name)return {...base,next:validCampaign(plan)&&ch<4?'Rùa Vàng chỉ đường đến '+(regionVariant(plan[ch])?.name||STORY_ACTS[ch].name)+'.':base.next};return {...base,...v,seal:base.seal,next:ch<4?'Rùa Vàng chỉ đường đến '+(regionVariant(plan[ch])?.name||STORY_ACTS[ch].name)+'.':base.next};}
+function storyAct(r=current()){return actForRegion(r?.region||1,r?.nodes?.[0]?.campaign);}
+function campaignNames(r=current()){return [1,2,3,4].map(ch=>actForRegion(ch,r?.nodes?.[0]?.campaign).name);}
+
 function storyRecovered(r=current()){
  const seen=new Set((r?.routeHistory||[]).map(x=>x.region).filter(x=>Number.isInteger(x)&&x>=1&&x<=4));
  if(r?.phase==='victory'&&r.region>=1&&r.region<=4)seen.add(r.region);
@@ -314,7 +352,7 @@ function storyRecovered(r=current()){
 }
 function storyProgress(r=current(),details=false){
  const got=storyRecovered(r);
- return `<div class="story-seals">${STORY_ACTS.map((a,i)=>{const n=i+1,cleared=got.has(n),past=!!r&&n<r.region&&!cleared;return `<div class="story-seal ${cleared?'recovered':past?'prior':n===r?.region?'active':''}"><span>${cleared?'✓':past?'–':n===r?.region?'◆':'◇'}</span><div><b>${details?esc(a.name)+' · ':''}${esc(a.seal)}</b><small>${cleared?'Đã tìm lại':past?'Hồi đã qua / bỏ qua':n===r?.region?'Đang tìm':'Chưa tới'}</small>${details?'<p>'+esc(a.goal)+'</p>':''}</div></div>`;}).join('')}</div>`;
+ return `<div class="story-seals">${STORY_ACTS.map((base,i)=>{const a=actForRegion(i+1,r?.nodes?.[0]?.campaign),n=i+1,cleared=got.has(n),past=!!r&&n<r.region&&!cleared;return `<div class="story-seal ${cleared?'recovered':past?'prior':n===r?.region?'active':''}"><span>${cleared?'✓':past?'–':n===r?.region?'◆':'◇'}</span><div><b>${details?esc(a.name)+' · ':''}${esc(a.seal)}</b><small>${cleared?'Đã tìm lại':past?'Hồi đã qua / bỏ qua':n===r?.region?'Đang tìm':'Chưa tới'}</small>${details?'<p>'+esc(a.goal)+'</p>':''}</div></div>`;}).join('')}</div>`;
 }
 function storyChapter(r=current(),won=false){
  const a=storyAct(r);if(!a)return '';
@@ -322,16 +360,16 @@ function storyChapter(r=current(),won=false){
 }
 function storyBook(){
  const r=state.setupPending?null:current(),chapter=r&&r.region<=4?storyChapter(r,r.phase==='victory'):'';
- const body=`<div class="modal-panes story-panes"><section data-pane-label="Mở đầu"><div class="story-prologue"><img src="Assets/backgrounds/start.webp" alt=""><div><p>${esc(STORY_PROLOGUE)}</p></div></div></section>${r?`<section data-pane-label="Tướng">${championStoryCard(r)}</section>`:''}${chapter?`<section data-pane-label="Hồi hiện tại">${chapter}</section>`:''}<section data-pane-label="Bốn miền" class="story-wide">${storyProgress(r,true)}<p class="story-note">Truyện giả tưởng lấy cảm hứng từ truyền thuyết Việt. Dấu thiêng không chiếm ô hành trang.</p></section></div>`;
+ const body=`<div class="modal-panes story-panes"><section data-pane-label="Mở đầu"><div class="story-prologue"><img src="Assets/backgrounds/start.webp" alt=""><div><p>${esc(STORY_PROLOGUE)}</p></div></div></section>${r?`<section data-pane-label="Hóa thân">${championStoryCard(r)}</section>`:''}${chapter?`<section data-pane-label="Hồi hiện tại">${chapter}</section>`:''}<section data-pane-label="Bốn miền" class="story-wide">${storyProgress(r,true)}<p class="story-note">Truyện giả tưởng lấy cảm hứng từ truyền thuyết Việt. Dấu thiêng không chiếm ô hành trang.</p></section></div>`;
  showModal('Dấu Thiêng · Chuyện bốn miền',body,[{label:'Xem truyện bằng tranh',onClick:()=>openStoryCinema()},{label:'Đóng',secondary:true}]);
 }
 function championStoryCard(r){
  const hero=sectFor(r.sectId),ident=mcIdentity(hero.art);
- return `<div class="chosen-champ-story"><img src="${ident.sprite}" alt="${esc(hero.name)}"><div><span class="eyebrow">TƯỚNG XUẤT TRẬN</span><h3>${esc(hero.name)}</h3><p>${esc(HERO_MOTIVES[hero.id]||'')}</p></div></div>`;
+ return `<div class="chosen-champ-story"><img src="${ident.sprite}" alt="${esc(hero.name)}"><div><span class="eyebrow">HÓA THÂN CỦA BẠN</span><h3>${esc(hero.name)}</h3><p>${esc(HERO_MOTIVES[hero.id]||'')}</p></div></div>`;
 }
 function openChapterStory(first=false,illustrated=false){
  const r=current();if(!r||!storyAct(r))return;
- const hero=first?`<section data-pane-label="Tướng">${championStoryCard(r)}${!illustrated?`<p class="story-note">${esc(STORY_PROLOGUE)}</p>`:''}${r.region>1?'<p class="story-note">Khởi hành giữa truyện. Hai dấu đầu không được tính là do bạn thu hồi.</p>':''}</section>`:'';
+ const hero=first?`<section data-pane-label="Hóa thân">${championStoryCard(r)}${!illustrated?`<p class="story-note">${esc(STORY_PROLOGUE)}</p>`:''}${r.region>1?'<p class="story-note">Khởi hành giữa truyện. Hai dấu đầu không được tính là do bạn thu hồi.</p>':''}</section>`:'';
  const content=`<div class="modal-panes chapter-panes">${hero}<section data-pane-label="Hồi hiện tại">${storyChapter(r)}</section><section class="story-wide" data-pane-label="Dấu thiêng">${storyProgress(r)}</section></div>`;
  const actions=first&&r.blessingPending?[{label:'Xem túi trước',secondary:true},{label:'Nhận lời chúc',onClick:openStartingBlessing}]:[{label:'Lên đường'}];
  showModal(first?`${sectFor(r.sectId).name} · Hồi ${r.region}`:'Hồi '+r.region+' · '+storyAct(r).title,content,actions);
@@ -343,7 +381,7 @@ const BOSS_DIALOGUES={
   hero:'Ta nghe tiếng mái chèo của dân chài. Chừng nào họ chưa về bờ, ta còn ở đây.',
   bySect:{
    fire:['Lạc Long Quân! Ngươi từng dâng nước phá hang ta, nay lại dám đơn thân tìm tới?','Một lần chưa chừa thì ta dùng lửa rồng Xích Quỷ quét sạch hang đá Tây Hồ!'],
-   sword:['Thằng bé cưỡi ngựa sắt định múa roi trước lửa ma chín đuôi sao?','Roi sắt có gãy, làng ta vẫn còn tre — xem ngươi đỡ nổi mấy đòn!'],
+   sword:['Thằng bé cưỡi ngựa sắt định múa roi trước lửa ma chín đuôi sao?','Roi sắt có gãy, đất Việt vẫn còn tre — xem ngươi đỡ nổi mấy đòn!'],
    alchemy:['Vân Hương Thánh Mẫu cũng muốn tranh đấu chốn hồ thiêng này ư?','Trừ yêu an dân là bổn phận. Đừng hòng dùng tà mị mê hoặc lòng người!']
   }
  },
@@ -353,7 +391,7 @@ const BOSS_DIALOGUES={
   bySect:{
    fire:['Long Vương tới rồi sao? Sắt nung đỏ của ngươi liệu có xuyên nổi vảy thép của ta?','Hôm nay ta đem khối sắt nung từ núi tổ kết liễu họa Ngư Tinh Biển Đông!'],
    ice:['Thủy Tinh! Ngươi cũng gọi sóng mà dám đối đầu với ta trên Biển Đông ư?','Hải Triều của ta mới là chúa tể nước — yêu ngư như ngươi chỉ đáng làm mồi!'],
-   guard:['Sơn Tinh rời núi Tản Viên xuống biển thì còn sức gì để chặn sóng dữ?','Núi chẳng sợ sóng. Dù ở Biển Đông, Tản Viên Sơn Thánh vẫn đứng vững như bàn thạch!']
+   guard:['Sơn Tinh rời núi Tản Viên xuống biển thì còn sức gì để chặn sóng dữ?','Núi chẳng sợ sóng. Dù ở Biển Đông, sức mạnh Tản Viên vẫn là chỗ dựa của ta!']
   }
  },
  'Mộc Tinh Xương Cuồng':{
@@ -378,22 +416,22 @@ const BOSS_DIALOGUES={
 function renderBossDialogue(r,e){
  const entry=BOSS_DIALOGUES[e.name]||BOSS_DIALOGUES['Hồ Tinh Chín Đuôi'];
  const pair=entry.bySect?.[r.sectId];
- const bossLine=storyAct(r)?.boss|| (pair?pair[0]:entry.boss);
- const heroLine=pair?pair[1]:entry.hero;
+ const v=regionVariant(r.nodes?.[0]?.regionId);const bossLine=e.hiddenBoss?'Ta sẽ lấy chính sức mạnh của ngươi để giữ cửa hang!':v?.name?v.boss+' '+storyAct(r).seal+' sẽ không rời tay ta.':(pair?pair[0]:entry.boss);
+ const heroLine=e.hiddenBoss?'Ta sẽ tìm cách vượt qua chính điểm mạnh của mình.':v?.name?'Ta sẽ đưa '+storyAct(r).seal+' về cho dân làng.':(pair?pair[1]:entry.hero)+' Ta sẽ lấy lại '+(storyAct(r)?.seal||'dấu thiêng')+'.';
  const sec=sectFor(r.sectId);
- return `<div class="boss-dialogue-box"><div class="bd-line bd-boss"><img src="${e.portrait||e.sprite}" alt=""><div><b>${esc(e.name)}</b><p>“${esc(bossLine)}”</p></div></div><div class="bd-line bd-hero"><div><b>${esc(sec.name)}</b><p>“${esc(heroLine)}”</p></div><img src="Assets/mc/face/${sec.art}.webp" alt=""></div></div>`;
+ return `<div class="boss-dialogue-box"><div class="bd-line bd-boss"><img src="${e.portrait||e.sprite}" alt=""><div><b>${esc(e.name)}</b><p>“${esc(bossLine)}”</p></div></div><div class="bd-line bd-hero"><div><b>Bạn · ${esc(sec.name)}</b><p>“${esc(heroLine)}”</p></div><img src="Assets/mc/face/${sec.art}.webp" alt=""></div></div>`;
 }
 const HERO_EPILOGUES={
- sword:{title:'Tiếng tre làng Gióng',quote:'“Roi sắt gãy còn có tre ngà, yêu khí tan thì sông núi thái bình.”',body:'Sau khi quét sạch tứ đại yêu vương từ Hồ Tây đến Đầm Giao Long, Thánh Gióng thu gọn túi hành trang rồi cưỡi ngựa sắt bay thẳng lên đỉnh Sóc Sơn. Ánh kim quang từ lưỡi giáo và bó tre ngà vẫn sáng rực giữa mây trời, để lại huyền thoại bất diệt về người anh hùng làng Gióng.'},
- fire:{title:'Biển yên sóng lặng',quote:'“Lửa rồng chẳng đốt hại muôn dân, chỉ thiêu rụi những bóng tối dám xâm phạm cõi Nam.”',body:'Lạc Long Quân thu hồi lửa rồng vào Xích Quỷ Long Lô, bốn vùng sơn hà từ Hồ Tây, Biển Đông tới Phong Châu đều yên sóng lặng gió. Trên bờ biển sớm mai, ánh ráng đỏ phản chiếu bóng rồng uốn lượn — lời hứa ngàn đời bảo hộ con cháu Lạc Hồng vẫn vẹn nguyên.'},
- alchemy:{title:'Hương sen trở lại',quote:'“Một nén hương thanh tẩy yêu khí, một túi ngọc dưỡng lại bình an cho trăm nhà.”',body:'Mẫu Liễu Hạnh khép lại Túi Ngọc Vân Hương khi màn sương độc cuối cùng tan biến trên Đầm Giao Long. Khắp các ngôi đền từ Phủ Giầy đến Tây Hồ, tiếng đàn nguyệt và hương sen lan tỏa dịu dàng, báo hiệu một mùa thái hòa mới trên khắp nhân gian.'},
- guard:{title:'Núi giữ làng',quote:'“Sóng dữ đến đâu cũng vỡ trước vách đá; yêu tà mạnh mấy cũng khuất phục trước lòng kiên định.”',body:'Sơn Tinh đặt Trấn Sơn Ấn lên đỉnh Ba Vì, thu lại muôn lớp khiên đá đã che chở suốt bốn hồi chiến dịch. Non xanh nước biếc trở về vẻ tĩnh lặng muôn thuở, và câu chuyện về vị Sơn Thánh bất bại lại được người đời truyền tụng bên bếp lửa mỗi đêm đông.'},
- ice:{title:'Dòng nước trở về',quote:'“Sóng lớn không chỉ phá bờ; nước còn nuôi ruộng lúa và đưa người về bến.”',body:'Thủy Tinh vung Thủy Long Hàn Lệnh làm lắng dịu cơn cuồng nộ cuối cùng nơi Đầm Giao Long. Mọi thủy quái từ Biển Đông đến Long Uyên đều cúi đầu quy phục, còn vị Hải Triều Long Thần lặng lẽ quay về thủy cung với chiến tích lẫy lừng lưu danh Bảng Vàng.'},
- talisman:{title:'Bến sông sáng đèn',quote:'“Một gậy tre, một nón lá, đi qua bốn cõi yêu ma mà lòng vẫn nhẹ như mây sông Hồng.”',body:'Chử Đồng Tử mỉm cười cất Thần Trượng Kỳ Duyên vào tay áo. Những món bảo vật điểm hóa dọc đường nay tỏa sáng rực rỡ giữa bến sông Tự Nhiên — nơi chàng cùng Tiên Dung lại thả đèn hoa đăng, khép lại một hành trình kỳ diệu khắp cõi đất Việt.'}
+ sword:{title:'Tiếng tre làng Gióng',quote:'“Tre làng vẫn xanh, người dân đã có thể về nhà.”',body:'Trong hình hài Thánh Gióng, bạn đặt roi sắt xuống trước sân đình. Khi bốn dấu sáng lại, bạn có thể buông phép hóa thân và trở về hình hài của mình, nghe tiếng trống reo từ cánh đồng.'},
+ fire:{title:'Biển yên sóng lặng',quote:'“Sóng đã yên, thuyền lại thấy bến.”',body:'Bạn thu lửa rồng về, nhìn những con thuyền nối đuôi ra biển. Bốn dấu đã được tìm lại. Bạn có thể trở lại hình hài ban đầu hoặc giữ phép hóa thân để tiếp tục hành trình.'},
+ alchemy:{title:'Hương sen trở lại',quote:'“Một mùa bình yên lại về với trăm nhà.”',body:'Bạn khép túi thuốc, nghe tiếng đàn và mùi sen trở lại nơi đầm nước. Bạn có thể trả lại ánh sáng của Mẫu Liễu Hạnh và trở về hình hài của mình.'},
+ guard:{title:'Núi giữ làng',quote:'“Núi còn đứng đó, làng còn bình yên.”',body:'Bạn hạ những lớp khiên đá trước đền cổ. Nước lại về giếng làng. Dù giữ hay buông phép Sơn Tinh, người đã cứu làng vẫn là bạn.'},
+ ice:{title:'Dòng nước trở về',quote:'“Nước trở lại nuôi ruộng, đưa người về bến.”',body:'Bạn làm yên dòng nước cuối cùng, trả đường sống cho người dân ven đầm. Bạn có thể buông phép Thủy Tinh và bước lên bờ trong hình hài của mình.'},
+ talisman:{title:'Bến sông sáng đèn',quote:'“Đường đã nối, bến đã sáng.”',body:'Bạn đặt chiếc nón và gậy tre xuống bên bến. Đèn hoa đăng sáng trở lại. Dù giữ hay trả lại phép Chử Đồng Tử, người anh hùng vô danh đã hoàn thành chuyến đi của chính mình.'}
 };
 function renderHeroEpilogue(r){
  const sec=sectFor(r.sectId),ep=HERO_EPILOGUES[r.sectId]||HERO_EPILOGUES.sword;
- return `<div class="epilogue-card"><img src="Assets/mc/face/${sec.art}.webp" alt="${esc(sec.name)}"><div class="epilogue-copy"><span class="eyebrow">✦ ĐOẠN KẾT HUYỀN THOẠI · ${esc(sec.title.toUpperCase())}</span><h3>${esc(ep.title)}</h3><p class="epilogue-quote">${esc(ep.quote)}</p><p>${esc(ep.body)}</p></div></div>`;
+ return `<div class="epilogue-card"><img src="Assets/mc/face/${sec.art}.webp" alt="${esc(sec.name)}"><div class="epilogue-copy"><span class="eyebrow">✦ DẤU ẤN HÓA THÂN · ${esc(sec.title.toUpperCase())}</span><h3>${esc(ep.title)}</h3><p class="epilogue-quote">${esc(ep.quote)}</p><p>${esc(ep.body)}</p></div></div>`;
 }
 const DEFAULT_GHOSTS=[
  {id:'preset_giong_t1',preset:true,name:'Hồn Ảnh Thánh Gióng · T1',sectId:'sword',sect:'Thánh Gióng',region:1,ascension:0,difficulty:'normal',rank:4,bagW:7,bagH:6,hpMax:158,atk:22,def:8,crit:.18,qi:10,gifts:['bamboo','drum'],items:[
@@ -416,7 +454,7 @@ function recordGhostSnapshot(r){
  syncMeta();
  const s=stats();
  const snap={
-  id:'gh_'+Date.now().toString(36)+'_'+Math.random().toString(36).slice(2,6),
+  id:'gh_'+Date.now().toString(36)+'_'+gameRandom().toString(36).slice(2,6),
   name:r.sect+' · T'+r.region+(r.ascension?' TK'+r.ascension:''),
   sectId:r.sectId,sect:r.sect,region:r.region,ascension:r.ascension||0,difficulty:r.difficulty||'normal',
   rank:r.rank||0,bagW:r.bagW||7,bagH:r.bagH||6,hpMax:s.hpMax,atk:s.atk,def:s.def,crit:s.crit,qi:s.qi,
@@ -442,7 +480,7 @@ function openHallOfFame(){
  $('modal-body').querySelectorAll('[data-duel-ghost]').forEach(b=>b.onclick=()=>startGhostDuel(b.dataset.duelGhost));
  $('modal-body').querySelectorAll('[data-del-ghost]').forEach(b=>b.onclick=()=>{state.meta.hallOfFame=(state.meta.hallOfFame||[]).filter(x=>x.id!==b.dataset.delGhost);save();openHallOfFame();});
 }
-function startGhostDuel(ghostId){
+function startGhostDuel(ghostId){if(DAILY_DATE){toast("Không đấu bóng trong thử thách ngày.");return;}
  const r=current();if(!r||r.phase==='battle'||state.pending){toast('Hãy hoàn thành thao tác hiện tại trước khi Đấu thử.');return;}
  const g=getHallGhosts().find(x=>x.id===ghostId);if(!g)return;
  const sec=sectFor(g.sectId);
@@ -481,7 +519,7 @@ const ASCENSION_DESCS=[
 ];
 function unlockedAscension(){return Math.min(10,Math.max(state.meta.maxAscension||0,(state.meta.clears||0)>0||(state.meta.maxFloor||1)>=2?1:0));}
 const ACHIEVEMENTS=[
- {id:'first_clear',name:'Sơ Xuất Mao Lư',desc:'Đánh bại Hồ Tinh tại Hồ Tây ở tầng 1.',reward:15,check:(m,r)=>m.clears>=1},
+ {id:'first_clear',name:'Sơ Xuất Mao Lư',desc:'Đánh bại yêu vương Hồi I.',reward:15,check:(m,r)=>m.clears>=1},
  {id:'abyss_walker',name:'Thám Hiểm Cửu U',desc:'Đánh bại yêu vương ở tầng 2.',reward:25,check:(m,r)=>m.maxFloor>=3},
  {id:'tower_5',name:'Qua năm cửa ải',desc:'Đạt tới Tầng 5 – Qua bốn miền truyền thuyết.',reward:50,check:(m,r)=>m.maxFloor>=5},
  {id:'master_forger',name:'Ghép Đồ Đại Sư',desc:'Tự động ghép đồ trang bị thành công 3 lần.',reward:15,check:(m,r)=>(m.forgeCount||0)>=3},
@@ -495,7 +533,7 @@ const ACHIEVEMENTS=[
 function checkAchievements(){syncMeta();const m=state.meta,r=current();m.achievements=m.achievements&&typeof m.achievements==='object'?m.achievements:{};let newly=[];for(const a of ACHIEVEMENTS){if(m.achievements[a.id])continue;if(a.check(m,r)){m.achievements[a.id]=true;m.dao+=a.reward;newly.push(a);}}if(newly.length){playCue('unlock');const last=newly[newly.length-1];toast('Thành tựu: '+last.name+' (+'+last.reward+' điểm)!');if(r)ledger('Mở khóa thành tựu '+last.name+' · +'+last.reward+' Điểm tài.','good');}}
 function openAchievements(){syncMeta();const m=state.meta,unlocked=ACHIEVEMENTS.filter(a=>m.achievements?.[a.id]).length;showModal('Thành Tựu Giang Hồ',`<div class="ach-summary"><span>Đã mở khóa <b>${unlocked} / ${ACHIEVEMENTS.length}</b> thành tựu</span><span>Điểm tài: <b>${m.dao} ✧</b></span></div><div class="ach-list">${ACHIEVEMENTS.map(a=>{const ok=!!m.achievements?.[a.id];return `<div class="ach-row ${ok?'unlocked':''}"><div><b>${ok?'✦ ':''}${esc(a.name)}</b><small>${esc(a.desc)}</small></div><span class="ach-reward">${ok?'Đã nhận':'+'+a.reward+' điểm'}</span></div>`;}).join('')}</div>`,[{label:'Đóng'}]);}
 const floorModDef=id=>FLOOR_MODS.find(x=>x.id===id)||null;
-const rollFloorMod=region=>region>=3?FLOOR_MODS[Math.floor(Math.random()*FLOOR_MODS.length)].id:null;
+const rollFloorMod=region=>region>=3?FLOOR_MODS[Math.floor(gameRandom()*FLOOR_MODS.length)].id:null;
 const state={meta:{dao:0,atkBonus:0,hpBonus:0,skills:{},maxFloor:1,lastHeirloom:null,runs:0,best:0,hallOfFame:[],ghostWins:0},run:null,pending:null,pendingSource:null,selected:null,drag:null,suppressClick:false,battleTimer:null,battleSpeed:1,battlePaused:false,toastTimer:null,setupPending:false};
 const skillDef=id=>SKILL_TREE.find(x=>x.id===id);
 function syncMeta(){const m=state.meta;m.knownRecipes??=[];m.skills=m.skills&&typeof m.skills==='object'&&!Array.isArray(m.skills)?m.skills:{};if(m.skills.atk===undefined)m.skills.atk=Number.isInteger(m.atkLv)?m.atkLv:Math.floor((m.atkBonus||0)/2);if(m.skills.hp===undefined)m.skills.hp=Number.isInteger(m.hpLv)?m.hpLv:Math.floor((m.hpBonus||0)/15);if(m.skills.gold===undefined&&Number.isInteger(m.goldLv))m.skills.gold=m.goldLv;if(m.skills.shop===undefined&&Number.isInteger(m.shopLv))m.skills.shop=m.shopLv;for(const s of SKILL_TREE){m.skills[s.id]=Math.max(0,Math.min(s.max,Number.isInteger(m.skills[s.id])?m.skills[s.id]:0));}m.atkBonus=m.skills.atk;m.hpBonus=m.skills.hp*9;m.maxFloor=Math.max(1,Number.isInteger(m.maxFloor)?m.maxFloor:(m.innerClears?3:m.clears?2:1));if(m.lastHeirloom&&!itemDef(m.lastHeirloom))m.lastHeirloom=null;m.hallOfFame=Array.isArray(m.hallOfFame)?m.hallOfFame:[];m.ghostWins=Number.isInteger(m.ghostWins)?m.ghostWins:0;}
@@ -510,14 +548,14 @@ const itemImage=id=>ITEM_IMAGES[id]||null;
 const ITEM_FILTERS={spring_pill:'hue-rotate(95deg) saturate(1.25)',burst_pill:'hue-rotate(275deg) saturate(1.2)',blue_bird:'hue-rotate(190deg) saturate(1.15)',purple_ring:'hue-rotate(245deg) saturate(1.1)',blood_ring:'hue-rotate(315deg)',mid_stone:'hue-rotate(180deg) saturate(1.1)',ice_manual:'hue-rotate(175deg) saturate(1.25)'};
 const itemImageStyle=id=>ITEM_FILTERS[id]?` style="filter:${ITEM_FILTERS[id]}"`:'';
 const ITEM_ART_CONTAIN=new Set(ITEMS.map(it=>it.id));
-const makeItem=id=>({uid:'it_'+Math.random().toString(36).slice(2,10),id,x:0,y:0,rot:0});
+const issuedItemIds=new Set();let issuedSequence=0;const makeItem=id=>{const base='it_'+gameRandom().toString(36).slice(2,10);let uid=base;const existing=()=>[...(state.run?.items||[]),...(state.run?.reserve||[]),...(state.pending?[state.pending]:[])].some(i=>i.uid===uid);while(issuedItemIds.has(uid)||existing())uid=base+'_'+(++issuedSequence).toString(36);issuedItemIds.add(uid);return {uid,id,x:0,y:0,rot:0};};
 const current=()=>state.run;
 const DIFFICULTIES={easy:{label:'Nhập môn',scale:.82,reward:.75,desc:'Địch yếu hơn · phù hợp làm quen'},normal:{label:'Tiêu chuẩn',scale:1,reward:1,desc:'Cân bằng cơ hội và nguy hiểm'},hard:{label:'Thử thách',scale:1.2,reward:1.5,desc:'Địch mạnh hơn · nhiều Điểm tài'}};
 const difficulty=r=>DIFFICULTIES[r?.difficulty]||DIFFICULTIES.normal;
 const INNER_LABELS={0:'Cửa rừng',1:'Hồ Ly Cốc',2:'Ngọc Thạch Lâm',3:'Phong Lôi Nhai',4:'Chợ phiên',5:'Băng Suối',6:'Thiên Hỏa Động',7:'Tàn Thành',8:'Vạn Yêu Lâm',9:'Huyền Long Đàm',10:'Truyền Thừa Điện'};
 const regionName=r=>trail(r)?landFor(r.nodes)[0]:!r||r.region<=1?'Thanh Vân Sơn Hà':r.region===2?'Thung lũng mù sương':'Qua bốn miền truyền thuyết · Tầng '+r.region;
 const nodeLabel=(id,r=current())=>r?.nodes?.find(n=>n.id===id)?.label||MAP_LABELS[id];
-function initJourney(r){r.reserve??=[];r.npcPromises??={};if(r.phase==="merchant"&&!r.pocketShop)pocketStock(r);r.region=Math.max(1,Math.floor(Number(r.region)||1));r.difficulty=DIFFICULTIES[r.difficulty]?r.difficulty:'normal';r.report=Object.assign({wins:0,duels:0,damage:0,taken:0,healing:0,loot:0,spent:0,battles:0},r.report||{});r.eventSeen??=[];r.routeHistory??=[];r.potions??=[];r.rerollsLeft??=metaLv('reroll');r.reviveUsed=!!r.reviveUsed;if(r.region>=3&&!floorModDef(r.floorMod))r.floorMod=rollFloorMod(r.region);if(r.region<3)r.floorMod=null;state.meta.history??=[];state.meta.clears??=0;state.meta.innerClears??=0;syncMeta();return r;}
+function initJourney(r){r.reserve??=[];r.npcPromises??={};npcTasks(r);if(r.phase==="merchant"&&!r.pocketShop)pocketStock(r);r.region=Math.max(1,Math.floor(Number(r.region)||1));r.difficulty=DIFFICULTIES[r.difficulty]?r.difficulty:'normal';r.report=Object.assign({wins:0,duels:0,damage:0,taken:0,healing:0,loot:0,spent:0,battles:0},r.report||{});r.eventSeen??=[];r.routeHistory??=[];r.potions??=[];r.rerollsLeft??=metaLv('reroll');r.reviveUsed=!!r.reviveUsed;if(r.region>=3&&!floorModDef(r.floorMod))r.floorMod=rollFloorMod(r.region);if(r.region<3)r.floorMod=null;state.meta.history??=[];state.meta.clears??=0;state.meta.innerClears??=0;syncMeta();return r;}
 function ledger(text,type='muted'){addLog(text,type);const r=current();r.journal??=[];r.journal.unshift({text,type,at:nodeLabel(r.currentNode)});r.journal=r.journal.slice(0,70);}
 function heroRecord(id){const m=state.meta;if(!m.heroRecords||typeof m.heroRecords!=='object'||Array.isArray(m.heroRecords))m.heroRecords={};const old=m.heroRecords[id]??{};const record={best:Math.max(0,Number(old.best)||0),challenge:Math.max(0,Number(old.challenge)||0),hard:!!old.hard};
  for(const h of m.history||[]){if(h.sect!==sectFor(id).name||h.result!=='victory')continue;record.best=Math.max(record.best,h.region||0);if(h.region>=4){record.challenge=Math.max(record.challenge,h.ascension||0);if(h.difficulty==='hard')record.hard=true;}}
@@ -525,7 +563,7 @@ function heroRecord(id){const m=state.meta;if(!m.heroRecords||typeof m.heroRecor
 function heroRecordLabel(id){const rec=heroRecord(id);return rec.best>=4?'Đã tìm đủ bốn dấu thiêng'+(rec.hard?' · Vượt Thử thách':'')+(rec.challenge?' · Bậc '+rec.challenge:''):rec.best?'Đã vượt Hồi '+rec.best:'Chưa vượt hồi nào';}
 function masteryBook(){showModal('Dấu ấn hành trình','<div class="mastery-grid">'+SECTS.map((h,i)=>{const rec=heroRecord(h.id);return '<article><img src="Assets/mc/face/'+h.art+'.webp" alt=""><div><b>'+esc(h.name)+'</b><small>'+esc(heroOpen(i)?heroRecordLabel(h.id):unlockTasks[h.id])+'</small><div class="mastery-seals">'+[1,2,3,4].map(k=>'<span class="'+(rec.best>=k?'won':'')+'">'+(rec.best>=k?'✓':k)+'</span>').join('')+'</div></div></article>';}).join('')+'</div>',[{label:'Đóng'}]);}
 function endRecord(won,earned){const r=initJourney(current());if(r.recorded)return;r.recorded=true;if(won){const hr=heroRecord(r.sectId);hr.best=Math.max(hr.best,r.region);if(r.region>=4){hr.challenge=Math.max(hr.challenge,r.ascension||0);if(r.difficulty==='hard')hr.hard=true;}state.meta.clears++;if(r.region>=2)state.meta.innerClears++;state.meta.clearedSects??=[];if(!state.meta.clearedSects.includes(r.sectId))state.meta.clearedSects.push(r.sectId);}const reached=won?r.region+1:r.region;state.meta.maxFloor=Math.max(state.meta.maxFloor||1,reached);const bestGear=r.items.filter(i=>!['stone','curse'].includes(itemDef(i.id)?.cat)).sort((a,b)=>priceOf(b.id)-priceOf(a.id))[0];if(bestGear)state.meta.lastHeirloom=bestGear.id;const rec={journey:r.journey,region:r.region,sect:r.sect,difficulty:r.difficulty,ascension:r.ascension||0,result:won?'victory':'defeat',earned,steps:r.completed.length-1,maxSteps:routeLength(r),rank:r.rank,gold:r.gold,hp:Math.ceil(r.hp),items:r.items.map(i=>i.id),route:r.visited.map(i=>nodeLabel(i)),report:clone(r.report)};state.meta.history.unshift(rec);state.meta.history=state.meta.history.slice(0,40);if(won)recordGhostSnapshot(r);}
-function advanceInner(){resetReserveCredit();const r=current();if(r.phase!=='victory')return;if(state.pending)return;r.routeHistory.push({region:r.region,trail:trail(r)?.name||'Đường cũ',path:r.visited.map(i=>nodeLabel(i))});r.region++;r.mapForesight=false;r.floorMod=rollFloorMod(r.region);r.nodes=makeMap(r.region,r.nodes);r.currentNode=0;r.activeNode=null;r.selectedNode=1;r.visited=[0];r.completed=[0];r.phase='map';r.enemy=null;r.combat=null;r.round=0;r.battleStarted=false;r.rewardResume=false;r.rewardOptions=[];r.shop=[];r.event=null;r.rivals=null;r.claims={};r.recorded=false;r.rerollsLeft=metaLv('reroll');r.report={wins:0,duels:0,damage:0,taken:0,healing:0,loot:0,spent:0,battles:0};const healPct=Math.min(.95,.5+metaLv('floor_heal')*.15);r.hp=Math.min(stats().hpMax,r.hp+Math.ceil(stats().hpMax*healPct));state.selected=null;const mod=floorModDef(r.floorMod);ledger('Tiến lên Tầng '+r.region+' ('+regionName(r)+'). Hồi '+Math.round(healPct*100)+'% HP tối đa.'+(mod?' Luật tầng: '+mod.name+'.':''),'good');save();render();toast('Đã bước lên Tầng '+r.region+(mod?' · '+mod.name:'')+'!');}
+function advanceInner(){if(DAILY_DATE&&current()?.region>=4){toast('Đã xong thử thách ngày.');return;}resetReserveCredit();const r=current();if(r.phase!=='victory')return;if(state.pending)return;r.routeHistory.push({region:r.region,land:regionName(r),trail:trail(r)?.name||'Đường cũ',path:r.visited.map(i=>nodeLabel(i))});r.region++;r.mapForesight=false;r.floorMod=rollFloorMod(r.region);r.nodes=makeMap(r.region,r.nodes);r.currentNode=0;r.activeNode=null;r.selectedNode=null;r.visited=[0];r.completed=[0];r.phase='map';r.enemy=null;r.combat=null;r.round=0;r.battleStarted=false;r.rewardResume=false;r.rewardOptions=[];r.shop=[];r.event=null;r.rivals=null;r.claims={};r.recorded=false;r.rerollsLeft=metaLv('reroll');r.report={wins:0,duels:0,damage:0,taken:0,healing:0,loot:0,spent:0,battles:0};const healPct=Math.min(.95,.5+metaLv('floor_heal')*.15);r.hp=Math.min(stats().hpMax,r.hp+Math.ceil(stats().hpMax*healPct));state.selected=null;const mod=floorModDef(r.floorMod);ledger('Tiến lên Tầng '+r.region+' ('+regionName(r)+'). Hồi '+Math.round(healPct*100)+'% HP tối đa.'+(mod?' Luật tầng: '+mod.name+'.':''),'good');save();render();toast('Đã bước lên Tầng '+r.region+(mod?' · '+mod.name:'')+'!');}
 
 function clone(o){return JSON.parse(JSON.stringify(o));}
 const shapeCache=new Map();function shapeOf(item){const shape=itemDef(item.id).shape,rot=((item.rot||0)%4+4)%4,key=shape+':'+rot;if(shapeCache.has(key))return shapeCache.get(key);let a=SHAPES[shape].map(p=>p.slice());for(let r=0;r<rot;r++){const maxY=Math.max(...a.map(p=>p[1]));a=a.map(([x,y])=>[maxY-y,x]);}shapeCache.set(key,a);return a;}
@@ -558,11 +596,11 @@ function repairBagLayout(r){
 }
 function adjacent(a,b){for(const [ax,ay] of shapeOf(a))for(const [bx,by] of shapeOf(b))if(Math.abs(a.x+ax-b.x-bx)+Math.abs(a.y+ay-b.y-by)===1)return true;return false;}
 const SECTS=[
-{id:'sword',name:'Thánh Gióng',title:'Phù Đổng Thiên Vương',basicName:'Thiết bổng quật kích',desc:'Phù Đổng Thiên Vương · Vũ khí kiếm/bổng +15% sát thương, +2 công kích.',art:0,items:['blood_blade', 'wood_armor', 'gather_jade'],cats:['sword','scroll']},
-{id:'fire',name:'Lạc Long Quân',title:'Cha Rồng',basicName:'Long hỏa trảo',desc:'Cha Rồng · Lửa +25% sát thương, +1 giây thiêu đốt.',art:1,items:['feng_sword', 'fire_talisman', 'gather_jade'],cats:['sword','talisman'],element:'fire'},
+{id:'sword',name:'Thánh Gióng',title:'Phù Đổng Thiên Vương',basicName:'Thiết bổng quật kích',desc:'Phù Đổng Thiên Vương · Vũ khí kiếm/bổng +15% sát thương, +3 công kích, +12 máu tối đa.',art:0,items:['blood_blade', 'wood_armor', 'gather_jade'],cats:['sword','scroll']},
+{id:'fire',name:'Lạc Long Quân',title:'Cha Rồng',basicName:'Long hỏa trảo',desc:'Cha Rồng · Lửa +20% sát thương, +1 giây thiêu đốt.',art:1,items:['feng_sword', 'fire_talisman', 'gather_jade'],cats:['sword','talisman'],element:'fire'},
 {id:'alchemy',name:'Mẫu Liễu Hạnh',title:'Vân Hương Thánh Mẫu',basicName:'Kim liên điểm kích',desc:'Vân Hương Thánh Mẫu · Hiệu quả hồi phục +30%, +20 máu tối đa.',art:2,items:['feng_sword', 'fire_talisman', 'bronze_cauldron'],cats:['pill','cauldron','talisman']},
-{id:'guard',name:'Sơn Tinh',title:'Tản Viên Sơn Thánh',basicName:'Tản Viên chấn kích',desc:'Tản Viên Sơn Thánh · Khiên +25%, +2 phòng ngự, +12 máu tối đa.',art:3,items:['feng_sword', 'iron_armor', 'diamond_talisman'],cats:['armor','talisman','beast']},
-{id:'ice',name:'Thủy Tinh',title:'Hải Triều Long Thần',basicName:'Hàn triều kích',desc:'Hải Triều Long Thần · Băng Thủy +30% sát thương, +2 phòng ngự.',art:4,items:['feng_sword', 'cold_pendant', 'ice_manual'],cats:['scroll','jade'],element:'water'},
+{id:'guard',name:'Sơn Tinh',title:'Tản Viên Sơn Thánh',basicName:'Tản Viên chấn kích',desc:'Tản Viên Sơn Thánh · Khiên +30%, +3 phòng ngự, +20 máu tối đa.',art:3,items:['feng_sword', 'iron_armor', 'diamond_talisman'],cats:['armor','talisman','beast']},
+{id:'ice',name:'Thủy Tinh',title:'Hải Triều Long Thần',basicName:'Hàn triều kích',desc:'Hải Triều Long Thần · Băng Thủy +25% sát thương, +2 phòng ngự.',art:4,items:['feng_sword', 'cold_pendant', 'ice_manual'],cats:['scroll','jade'],element:'water'},
 {id:'talisman',name:'Chử Đồng Tử',title:'Người con bãi Tự Nhiên',basicName:'Thần trượng điểm pháp',desc:'Người con bãi Tự Nhiên · Bùa chú tiêu hao ít hơn 1 thể lực, +5 thể lực, +10 máu tối đa.',art:5,items:['fire_talisman', 'thunder_talisman', 'gather_jade'],cats:['talisman','formation','jade']}
 ];
 const RANKS=[{name:'Chân đất',need:0},{name:'Dân binh',need:4,cost:5},{name:'Lính làng',need:9,cost:8},{name:'Đội trưởng',need:15,cost:12},{name:'Cai đội',need:23,cost:16},{name:'Quân tiên phong',need:32,cost:20},{name:'Dũng sĩ',need:43,cost:25},{name:'Võ tướng',need:56,cost:30},{name:'Đại tướng',need:72,cost:36},{name:'Anh hùng',need:92,cost:44}];
@@ -600,18 +638,18 @@ const POCKETS=[
 function pocketPrice(o){return Math.max(1,FRAMES[o.shape].price+POCKETS[o.kind].extra-metaLv('needle'));}
 function rollPockets(r){
  const mask=board(r).mask,fit=FRAMES.map((_,i)=>frameOptions(mask,i).length>0);
- const count=Math.random()<.5?3:4,out=[];
+ const count=gameRandom()<.5?3:4,out=[];
  let pool=POCKETS.slice(1);
  for(let k=0;k<count;k++){
   let p=POCKETS[0];
   if(k){
-   let dice=Math.random()*pool.reduce((sum,t)=>sum+t.weight,0);
+   let dice=gameRandom()*pool.reduce((sum,t)=>sum+t.weight,0);
    p=pool.find(t=>(dice-=t.weight)<0)||pool[0];pool=pool.filter(t=>t!==p);
   }
   let choices=p.shapes.filter(i=>fit[i]);if(!choices.length)choices=p.shapes;
   const unused=choices.filter(i=>!out.some(o=>o.shape===i));
   if(unused.length)choices=unused;
-  out.push({kind:p.kind,shape:choices[Math.floor(Math.random()*choices.length)],sold:false});
+  out.push({kind:p.kind,shape:choices[Math.floor(gameRandom()*choices.length)],sold:false});
  }
  return out;
 }
@@ -823,7 +861,7 @@ function expandBag(preferred){
 }
 let nextDifficulty='normal',nextStartFloor=1,nextAscension=0;
 const unlockTasks={
- fire:'Gặp An Dương Vương hoặc vượt Hồ Tây (Hồi I)',
+ fire:'Gặp An Dương Vương hoặc vượt Hồi I',
  alchemy:'Gặp Mỵ Châu hoặc nghỉ hồi máu tại suối',
  guard:'Gặp Thạch Sanh hoặc ghép thành công một món đồ',
  ice:'Gặp Yết Kiêu hoặc thắng một trận tinh anh',
@@ -843,7 +881,7 @@ function migrateHeroes(data){
  m.heroRules=1;
 }
 
-function chooseSect(force){syncMeta();nextDifficulty=current()?.difficulty||nextDifficulty;if((state.meta.maxFloor||1)<3)nextStartFloor=1;if(current()?.phase==='battle'){toast('Hãy hoàn thành trận đấu trước.');return;}const maxAsc=unlockedAscension();nextAscension=Math.min(nextAscension,maxAsc);const ascHtml=`<div class="ascension-select"><b>⚡ Bậc thử thách · Đã mở: ${maxAsc}/10</b><div class="asc-ctrl"><button type="button" class="asc-step" id="asc-dec" ${nextAscension<=0?'disabled':''}>−</button><span id="asc-val">Cấp ${nextAscension}</span><button type="button" class="asc-step" id="asc-inc" ${nextAscension>=maxAsc?'disabled':''}>+</button><small id="asc-desc">${ASCENSION_DESCS[nextAscension]}</small></div></div>`;const canSkip=(state.meta.maxFloor||1)>=3;const cpHtml=canSkip?`<div class="checkpoint-select"><b>Mốc khởi hành (Kỷ lục: Tầng ${state.meta.maxFloor})</b><div><button class="difficulty-choice ${nextStartFloor===1?'active':''}" data-startfloor="1"><b>Tầng 1 · Thanh Vân</b><small>Leo từ đầu, tích lũy túi đồ</small></button><button class="difficulty-choice ${nextStartFloor===3?'active':''}" data-startfloor="3"><b>Tầng 3 · Nhảy tầng</b><small>Khởi hành thẳng Tầng 3 (+36 đồng, Đội trưởng, có đường tới chợ trước trận đầu)</small></button></div></div>`:'';showModal('Chọn tướng · Mở khóa qua hành trình', '<div class="modal-panes choose-panes"><section data-pane-label="Thiết lập" class="choose-settings"><div class="difficulty-select"><b>Độ khó chuyến đi</b><div>'+Object.entries(DIFFICULTIES).map(([id,d])=>`<button class="difficulty-choice ${nextDifficulty===id?'active':''}" data-difficulty="${id}"><b>${d.label}</b><small>${d.desc}</small></button>`).join('')+'</div></div>'+ascHtml+cpHtml+'</section><section data-pane-label="Tướng"><div class="sect-grid">'+SECTS.map((s,i)=>!heroOpen(i)?`<button class="sect-choice" disabled><img style="filter:grayscale(1);opacity:.55" src="Assets/mc/face/${s.art}.webp" alt=""><span><b>${s.name}</b><small>🔒 ${unlockTasks[s.id]}</small></span></button>`:`<button class="sect-choice" data-sect="${s.id}"><img src="Assets/mc/face/${s.art}.webp" alt=""><span><b>${s.name}</b><small>${s.desc}</small><small>${talents[s.id]}</small><small>${s.items.map(id=>itemDef(id).name).slice(0,3).join(' · ')}</small><small class="mastery-note">${esc(heroRecordLabel(s.id))}</small></span></button>`).join('')+'</div></section></div>');$('modal-body').querySelectorAll('[data-difficulty]').forEach(b=>b.onclick=()=>{nextDifficulty=b.dataset.difficulty;$('modal-body').querySelectorAll('[data-difficulty]').forEach(x=>x.classList.toggle('active',x===b));});$('modal-body').querySelectorAll('[data-startfloor]').forEach(b=>b.onclick=()=>{nextStartFloor=Number(b.dataset.startfloor);$('modal-body').querySelectorAll('[data-startfloor]').forEach(x=>x.classList.toggle('active',x===b));});
+function chooseSect(force){syncMeta();nextDifficulty=current()?.difficulty||nextDifficulty;if((state.meta.maxFloor||1)<3)nextStartFloor=1;if(current()?.phase==='battle'){toast('Hãy hoàn thành trận đấu trước.');return;}const maxAsc=unlockedAscension();nextAscension=Math.min(nextAscension,maxAsc);const ascHtml=`<div class="ascension-select"><b>⚡ Bậc thử thách · Đã mở: ${maxAsc}/10</b><div class="asc-ctrl"><button type="button" class="asc-step" id="asc-dec" ${nextAscension<=0?'disabled':''}>−</button><span id="asc-val">Cấp ${nextAscension}</span><button type="button" class="asc-step" id="asc-inc" ${nextAscension>=maxAsc?'disabled':''}>+</button><small id="asc-desc">${ASCENSION_DESCS[nextAscension]}</small></div></div>`;const canSkip=(state.meta.maxFloor||1)>=3;const cpHtml=canSkip?`<div class="checkpoint-select"><b>Mốc khởi hành (Kỷ lục: Tầng ${state.meta.maxFloor})</b><div><button class="difficulty-choice ${nextStartFloor===1?'active':''}" data-startfloor="1"><b>Tầng 1 · Thanh Vân</b><small>Leo từ đầu, tích lũy túi đồ</small></button><button class="difficulty-choice ${nextStartFloor===3?'active':''}" data-startfloor="3"><b>Tầng 3 · Nhảy tầng</b><small>Khởi hành thẳng Tầng 3 (+36 đồng, Đội trưởng, có đường tới chợ trước trận đầu)</small></button></div></div>`:'';showModal('Chọn hóa thân · Ơn ban Rùa Vàng', '<p class="incarnation-note">Bạn là người lên đường. Hãy chọn một hình hài để mượn sức mạnh và tài nghệ trong chuyến đi này.</p><div class="modal-panes choose-panes"><section data-pane-label="Thiết lập" class="choose-settings"><div class="difficulty-select"><b>Độ khó chuyến đi</b><div>'+Object.entries(DIFFICULTIES).map(([id,d])=>`<button class="difficulty-choice ${nextDifficulty===id?'active':''}" data-difficulty="${id}"><b>${d.label}</b><small>${d.desc}</small></button>`).join('')+'</div></div>'+ascHtml+cpHtml+'</section><section data-pane-label="Hóa thân"><div class="sect-grid">'+SECTS.map((s,i)=>!heroOpen(i)?`<button class="sect-choice" disabled><img style="filter:grayscale(1);opacity:.55" src="Assets/mc/face/${s.art}.webp" alt=""><span><b>${s.name}</b><small>🔒 ${unlockTasks[s.id]}</small></span></button>`:`<button class="sect-choice" data-sect="${s.id}"><img src="Assets/mc/face/${s.art}.webp" alt=""><span><b>${s.name}</b><small>${s.desc}</small><small>${talents[s.id]}</small><small>${s.items.map(id=>itemDef(id).name).slice(0,3).join(' · ')}</small><small class="mastery-note">${esc(heroRecordLabel(s.id))}</small></span></button>`).join('')+'</div></section></div>');$('modal-body').querySelectorAll('[data-difficulty]').forEach(b=>b.onclick=()=>{nextDifficulty=b.dataset.difficulty;$('modal-body').querySelectorAll('[data-difficulty]').forEach(x=>x.classList.toggle('active',x===b));});$('modal-body').querySelectorAll('[data-startfloor]').forEach(b=>b.onclick=()=>{nextStartFloor=Number(b.dataset.startfloor);$('modal-body').querySelectorAll('[data-startfloor]').forEach(x=>x.classList.toggle('active',x===b));});
  const syncAsc=()=>{if($('asc-val'))$('asc-val').textContent='Cấp '+nextAscension;if($('asc-desc'))$('asc-desc').textContent=ASCENSION_DESCS[nextAscension];if($('asc-dec'))$('asc-dec').disabled=nextAscension<=0;if($('asc-inc'))$('asc-inc').disabled=nextAscension>=maxAsc;};
  if($('asc-dec'))$('asc-dec').onclick=()=>{if(nextAscension>0){nextAscension--;syncAsc();}};
  if($('asc-inc'))$('asc-inc').onclick=()=>{if(nextAscension<maxAsc){nextAscension++;syncAsc();}};$('modal-body').querySelectorAll('[data-sect]').forEach(b=>b.onclick=()=>{if(state.setupPending){state.setupPending=false;state.meta.runs=0;}hideModal();const previous=current();newRun(force,b.dataset.sect,nextStartFloor);if(current()!==previous)startJourneyStory();});}
@@ -882,7 +920,13 @@ const RECIPES=[
  ['amber_gem','feng_sword','thunder_sword'],
  ['amber_gem','gather_jade','thunder_talisman'],
  ['venom_gem','qi_pill','venom_gourd'],
- ['frost_gem','wood_armor','cloud_robe']
+ ['frost_gem','wood_armor','cloud_robe'],
+ ['banh_chung','qi_pill','spring_pill'],
+ ['ao_to','spirit_boots','cloud_robe'],
+ ['no_go','thunder_talisman','ancient_sword'],
+ ['trong_dong','gather_jade','haste_bell'],
+ ['diamond_talisman','spirit_boots','earth_seal'],
+ ['soul_lantern','blue_bird','jade_flute']
 ];
 const CRAFTED_IDS=new Set(RECIPES.map(q=>q[2]));
 function recipeInputs(recipe,items=current()?.items||[]){let pair=null;for(const a of items.filter(it=>it.id===recipe[0]))for(const b of items.filter(it=>it.id===recipe[1]&&it.uid!==a.uid)){if(adjacent(a,b))return [a,b];pair??=[a,b];}return pair;}
@@ -955,15 +999,15 @@ function forgeMenu(){
  }).sort((a,b)=>a.rank-b.rank);
  showModal('Sổ Công Thức Ghép Đồ ('+(state.meta.knownRecipes?.length||0)+'/'+RECIPES.length+')','<p>Sổ chỉ ghi từng công thức sau khi ghép thành công. Dấu ? là gợi ý từ đồ đang mang. Đặt <strong>2 nguyên liệu sát cạnh nhau</strong> trong túi hành trang. Khi <strong>thắng 1 trận</strong>, chúng sẽ <strong>tự động ghép đồ miễn phí</strong> thành trang bị cấp cao hoặc Báu vật!</p><div class="recipe-list">'+rows.map(x=>x.html).join('')+'</div>',[{label:'Đóng'}]);
 }
-function renderProgress(){const r=current(),next=RANKS[r.rank+1],locked=state.pending||['battle','defeat','victory'].includes(r.phase);$('bag-size').textContent=r.bagMask?capacity(r)+'/54 ô':bagW()+' × '+bagH();$('cult-rank').textContent=RANKS[r.rank].name;$('cult-xp').textContent=next?`${r.exp} / ${next.need} kinh nghiệm`:`${r.exp} kinh nghiệm · đạt bậc cao nhất`;$('cult-fill').style.width=(next?Math.min(100,r.exp/next.need*100):100)+'%';$('breakthrough-btn').textContent=next?`Lên bậc · ${next.cost} đồng`:'Bậc cao nhất';$('breakthrough-btn').disabled=!!locked||!next||r.exp<next.need||r.gold<next.cost;const offer=bagOffer();$('expand-btn').textContent=offer.label;$('expand-btn').disabled=offer.disabled;
+function renderProgress(){const r=current(),next=RANKS[r.rank+1],locked=state.pending||['battle','defeat','victory'].includes(r.phase);$('bag-size').textContent=r.bagMask?capacity(r)+'/54 ô':bagW()+' × '+bagH();$('cult-rank').textContent=RANKS[r.rank].name;$('cult-xp').textContent=next?`${r.exp} / ${next.need} kinh nghiệm`:`${r.exp} kinh nghiệm · đạt bậc cao nhất`;$('cult-fill').style.width=(next?Math.min(100,r.exp/next.need*100):100)+'%';$('breakthrough-btn').textContent=next?`Lên bậc · ${next.cost} đồng`:'Bậc cao nhất';$('breakthrough-btn').disabled=!!locked||!next||r.exp<next.need||r.gold<next.cost;const offer=bagOffer();$('expand-btn').textContent=offer.label;$('expand-btn').disabled=offer.disabled;$('expand-btn').hidden=true;
 $('forge-btn').disabled=!!locked;$('sect-passive').textContent=sectFor(r.sectId).desc+' · '+talents[r.sectId];const portrait=document.querySelector('.cultivator-portrait img');const src='Assets/mc/face/'+sectFor(r.sectId).art+'.webp';if(portrait.getAttribute('src')!==src)portrait.src=src;}
 
 function buildStats(items,atkBonus=0,hpBonus=0,sectId,rank=0,limitBreak=0){
  const r={items},s={atk:12+atkBonus,def:2,hpMax:100+hpBonus,hp:100+hpBonus,qi:0,crit:.05,heal:0,burst:0};
  r.items.forEach(it=>{const d=itemDef(it.id),st=items===current()?.items?pocketStats(current(),it):d.stats||{};Object.entries(st).forEach(([k,v])=>{if(k==='hp')s.hpMax+=v;else if(k==='heal'){if(d.cat==='cauldron')s.heal+=v;}else if(k==='burst')s.burst+=v;else if(k==='atk'||k==='def'||k==='qi'||k==='crit')s[k]+=v;});});
  s.atk+=rank*3;s.hpMax+=rank*12;s.def+=rank;
- if(sectId==='sword')s.atk+=2;
- if(sectId==='guard'){s.def+=2;s.hpMax+=12;}
+ if(sectId==='sword'){s.atk+=3;s.hpMax+=12;}
+ if(sectId==='guard'){s.def+=3;s.hpMax+=20;}
  if(sectId==='ice')s.def+=2;
  if(sectId==='alchemy')s.hpMax+=20;
  if(sectId==='talisman'){s.qi+=5;s.hpMax+=10;}
@@ -972,7 +1016,7 @@ function buildStats(items,atkBonus=0,hpBonus=0,sectId,rank=0,limitBreak=0){
  s.burst=Math.min(35+limitBreak*10,s.burstRaw);s.heal=Math.min(18+limitBreak*6,s.healRaw);
  return {...s,synergies:[],synergyDetails:[]};
 }
-function randomItem(exclude=[],sectId=null){const activeSect=sectId?sectFor(sectId).id:current()?.sectId||null;const pool=ITEMS.filter(x=>x.rarity!=='mythic'&&x.cat!=='curse'&&!exclude.includes(x.id)&&(!x.sectOnly||x.sectOnly===activeSect));const weights=pool.map(x=>(x.sectOnly?3.2:(x.rarity==='epic'?1:x.rarity==='rare'?3:6)));let n=Math.random()*weights.reduce((a,b)=>a+b,0);for(let i=0;i<pool.length;i++){n-=weights[i];if(n<=0)return pool[i].id;}return pool[0].id;}
+function randomItem(exclude=[],sectId=null){const activeSect=sectId?sectFor(sectId).id:current()?.sectId||null;const pool=ITEMS.filter(x=>x.rarity!=='mythic'&&x.cat!=='curse'&&!exclude.includes(x.id)&&(!x.sectOnly||x.sectOnly===activeSect));const weights=pool.map(x=>(x.sectOnly?3.2:(x.rarity==='epic'?1:x.rarity==='rare'?3:6)));let n=gameRandom()*weights.reduce((a,b)=>a+b,0);for(let i=0;i<pool.length;i++){n-=weights[i];if(n<=0)return pool[i].id;}return pool[0].id;}
 const BOSS_ASPECTS={
  fire:{label:"Huyết hỏa",desc:"Cuồng hóa (≤50% HP): +25 thuẫn, chiêu cuồng kích gây độc & sát thương cao.",counter:"Ưu tiên kết liễu nhanh hoặc giữ thuốc hồi máu.",shield:25},
  guard:{label:"Hộ thể phản chấn",desc:"Cuồng hóa (≤50% HP): +38 thuẫn, phản 3 sát thương mỗi đòn đánh khi còn thuẫn.",counter:"Dùng trang bị xuyên thủ hoặc sát thương độc bỏ qua giáp.",shield:38},
@@ -998,7 +1042,83 @@ const TACTIC_TRAITS={
  quy_doi:{title:'Quỷ Đói · Cướp Hồi Máu',detail:'Ăn cắp 50% mọi hiệu ứng hồi máu của bạn trong trận để hồi cho chính nó.',counter:'Thay bớt đồ hồi máu bằng Khiên chắn hoặc dồn sát thương kết liễu nhanh.'},
  than_giu_cua:{title:'Thần Giữ Cửa · Kính Chiếu Yêu',detail:'Đầu trận sao chép trang bị chủ động mạnh nhất của bạn và dùng chính chiêu đó phản kích mỗi 3 nhịp.',counter:'Chuẩn bị khiên hoặc ngắt chiêu để chống lại chính đòn mạnh nhất của bản thân.'}
 };
-function enemyTraitSummary(e){if(e?.tactic&&TACTIC_TRAITS[e.tactic])return TACTIC_TRAITS[e.tactic];
+// V6.5 — combat patterns are keyed by encounter name, never by portrait.
+// Existing battles loaded without a pattern keep their legacy rules.
+const ENCOUNTER_PATTERNS={
+ moon:{title:'Săn theo nhịp',icon:'🐺',moves:[
+  {name:'Cắn thăm dò',mult:.9},{name:'Vồ mồi',mult:1.15,noShield:4},{name:'Nanh trăng',mult:1.5,pierce:.1}]},
+ boar:{title:'Lấy đà · Húc',icon:'🐗',moves:[
+  {name:'Gồng giáp',mult:.55,shield:8},{name:'Húc thẳng',mult:1.7,pierce:.2,expose:2},{name:'Cào đất',mult:.85}]},
+ viper:{title:'Nọc rắn',icon:'🐍',moves:[
+  {name:'Cắn nhanh',mult:.85},{name:'Nọc ngấm',mult:.85,poison:3},{name:'Hút sức',mult:1.1,drain:2,unlessJade:true}]},
+ bear:{title:'Da đá · Trọng kích',icon:'🐻',moves:[
+  {name:'Cuộn mình',mult:.6,shield:12},{name:'Vung vuốt',mult:1.45,guarded:.25},{name:'Rũ đá',mult:.8,recover:8}]},
+ redfox:{title:'Quét đuôi',icon:'🦊',moves:[
+  {name:'Lướt qua',mult:.8},{name:'Quét đuôi',mult:1.25,delay:'soon',seconds:1},{name:'Vồ sườn',mult:1.35,noShield:4}]},
+ eagle:{title:'Bổ nhào',icon:'🦅',moves:[
+  {name:'Lượn cao',mult:.55},{name:'Bổ nhào',mult:1.65,delay:'top',seconds:1,expose:2},{name:'Mổ cánh',mult:.85}]},
+ tiger:{title:'Hổ uy',icon:'⚡',moves:[
+  {name:'Gầm rền',mult:.65},{name:'Vồ sấm',mult:1.6,pierce:.25},{name:'Quật đuôi',mult:1.05,stun:1}]},
+ leopard:{title:'Vết bỏng',icon:'🔥',moves:[
+  {name:'Cào lửa',mult:.95,burn:2},{name:'Lướt lửa',mult:.8},{name:'Nanh cháy',mult:1.3,burn:2}]},
+ lion:{title:'Bờm vàng',icon:'🛡',moves:[
+  {name:'Bờm dựng',mult:.65,shield:10},{name:'Gầm hộ thể',mult:1.35,guarded:.35},{name:'Nanh vàng',mult:1.1,pierce:.15}]},
+ deer:{title:'Sương lạnh',icon:'❄',moves:[
+  {name:'Giẫm sương',mult:.9},{name:'Sừng băng',mult:1.1,delay:'costly',seconds:2},{name:'Hất lạnh',mult:1.2}]},
+ crow:{title:'Quạ rút sức',icon:'🪶',moves:[
+  {name:'Mổ vụt',mult:1.05},{name:'Cướp sức',mult:.9,drain:2},{name:'Vỗ cánh',mult:1.25,noShield:4}]},
+ blade:{title:'Trảm phong',icon:'⚔',moves:[
+  {name:'Đón kiếm',mult:.85},{name:'Kiếm quét',mult:1.15,pierce:.12},{name:'Trảm phong',mult:1.65,pierce:.25,expose:2}]},
+ icebandit:{title:'Hàn băng',icon:'❄',moves:[
+  {name:'Chỉ lạnh',mult:1},{name:'Băng khóa',mult:1,delay:'costly',seconds:2},{name:'Hàn băng chỉ',mult:1.12,pierce:.12,stun:1}]},
+ ironbandit:{title:'Dựng giáp · Phản kích',icon:'🛡',moves:[
+  {name:'Dựng giáp',mult:.7,shield:12},{name:'Chấn giáp',mult:1.3,guarded:.35},{name:'Hồi thế',mult:.95,shield:6}]},
+ firebandit:{title:'Bùa lửa',icon:'🔥',moves:[
+  {name:'Ném tàn lửa',mult:.85,burn:2},{name:'Châm ngòi',mult:.85},{name:'Bùa nổ',mult:1.4,burn:3,pierce:.12}]},
+ wardbandit:{title:'Rối nhịp',icon:'⚡',moves:[
+  {name:'Rải bùa',mult:.75,drain:1},{name:'Bùa khóa',mult:1.12,delay:'soon',seconds:2},{name:'Bùa xuyên thủ',mult:1.35,pierce:.4}]},
+ frostblade:{title:'Đông cứng',icon:'❄',moves:[
+  {name:'Vung kiếm',mult:1.1},{name:'Phủ sương',mult:.85,delay:'strong',seconds:2},{name:'Kiếm băng',mult:1.45,pierce:.15}]},
+ raider:{title:'Hút thể lực',icon:'⚡',moves:[
+  {name:'Phóng bùa',mult:.85,drain:2},{name:'Xuyên tâm',mult:1.4,pierce:.3},{name:'Bùa cướp sức',mult:1.05,drain:2}]},
+ whiteblade:{title:'Đao kiếm áp sát',icon:'⚔',moves:[
+  {name:'Chém ngang',mult:1.15},{name:'Kiếm xuyên giáp',mult:1.25,pierce:.3},{name:'Dồn sức',mult:.65},{name:'Tuyệt kiếm',mult:1.8,pierce:.15,expose:2}]}
+};
+const ENCOUNTER_PATTERN_IDS={
+ 'Sói Trăng':'moon','Lợn Rừng Bọc Giáp':'boar','Rắn Vảy Xanh':'viper','Gấu Đen Bọc Đá':'bear',
+ 'Cáo Đuôi Đỏ':'redfox','Chim Ưng Trời Xanh':'eagle','Hổ Sấm Trắng':'tiger','Báo Lửa':'leopard','Sư Tử Bờm Vàng':'lion','Hươu Băng':'deer','Quạ Đen':'crow',
+ 'Tay gươm áo xanh':'blade','Thanh Hà':'icebandit','Võ sĩ mày bạc':'ironbandit','Kẻ cướp áo đỏ':'firebandit','Thầy bùa giữ đường':'wardbandit','Tử Hà':'frostblade','Kẻ cướp đường':'raider','Băng Vân':'whiteblade'
+};
+function enemyPattern(e){return !e?.boss&&!e?.items&&Object.hasOwn(ENCOUNTER_PATTERNS,e?.pattern)?ENCOUNTER_PATTERNS[e.pattern]:null;}
+function enemyPatternStep(e,n){const p=enemyPattern(e);if(!p)return null;const index=Math.max(1,n)-1,m=p.moves[index%p.moves.length],pressure=e.human?Math.min(2,Math.floor(index/p.moves.length))*.12:0;return pressure?{...m,mult:m.mult*(1+pressure),pressure}:m;}
+const PATTERN_DELAY_NAMES={soon:'món sắp kích hoạt',top:'món ở hàng trên cùng',costly:'món tốn thể lực nhất',strong:'món đánh mạnh nhất'};
+function patternMoveText(e,m){
+ const parts=['~'+Math.round(e.atk*m.mult)+' ST'];
+ if(m.pierce)parts.push('xuyên '+Math.round(m.pierce*100)+'% thủ');
+ if(m.noShield)parts.push('+'+m.noShield+' ST nếu bạn không có khiên');
+ if(m.shield)parts.push('địch +'+m.shield+' khiên');
+ if(m.guarded)parts.push('đòn mạnh hơn '+Math.round(m.guarded*100)+'% nếu địch còn khiên');
+ if(m.poison)parts.push(m.poison+' nhịp độc');
+ if(m.burn)parts.push(m.burn+' nhịp bỏng');
+ if(m.drain)parts.push('rút '+m.drain+' thể lực'+(m.unlessJade?' (trừ khi ngọc kề vũ khí)':''));
+ if(m.delay)parts.push(PATTERN_DELAY_NAMES[m.delay]+' chậm '+m.seconds+'s');
+ if(m.stun)parts.push('ngắt chiêu '+m.stun+'s');
+ if(m.recover)parts.push('hồi '+m.recover+' HP nếu không bỏng/độc');
+ if(m.expose)parts.push('sau đòn, địch hở sườn '+m.expose+'s (+20% ST)');if(m.pressure)parts.push('hiệp dồn ép +'+Math.round(m.pressure*100)+'% công');
+ return parts.join(' · ');
+}
+function patternDelayTarget(c,r,which){
+ const candidates=c.skills.filter(k=>!k.used&&(k.disabledUntil||0)<=c.t&&r.items.some(i=>i.uid===k.uid));
+ const pool=which==='top'?candidates.filter(k=>{const it=r.items.find(i=>i.uid===k.uid);return it.y===0;}):which==='costly'?candidates.filter(k=>(ACTIVE[k.id]?.cost||0)>0):which==='strong'?candidates.filter(k=>ACTIVE[k.id]?.damage):candidates;
+ const score=k=>which==='strong'?(ACTIVE[k.id]?.damage||0):which==='costly'?(ACTIVE[k.id]?.cost||0):0;
+ return pool.sort((a,b)=>score(b)-score(a)||a.next-b.next||String(a.uid).localeCompare(String(b.uid)))[0]||null;
+}
+function enemyPatternMarkup(e,c=null){
+ const p=enemyPattern(e);if(!p)return '';
+ const active=c?(c.enemyActions||0)%p.moves.length:-1,round=c?Math.floor((c.enemyActions||0)/p.moves.length):0;
+ return '<div class="enemy-pattern-cycle">'+p.moves.map((m,i)=>`<div class="enemy-cycle-step ${active===i?'cycle-next':''}"><b>${i+1}. ${esc(m.name)}</b><small>${esc(patternMoveText(e,enemyPatternStep(e,round*p.moves.length+i+1)))}</small></div>`).join('')+'</div>';
+}
+function enemyTraitSummary(e){const pat=enemyPattern(e);if(pat)return {title:pat.title,detail:'Lặp chuỗi '+pat.moves.length+' đòn theo thứ tự. Mỗi đòn cách 2 giây; ngắt chiêu làm chậm chuỗi.'+(e.human?' Tinh anh tăng 12% công sau mỗi chuỗi hoàn tất, tối đa 24%.':''),counter:''};if(e?.tactic&&TACTIC_TRAITS[e.tactic])return TACTIC_TRAITS[e.tactic];
  if(!e||e.items)return null;
  if(e.boss){const a=bossAspect({aspect:e.aspect});return {title:'Chiêu của trùm · '+a.label,detail:a.desc,counter:a.counter};}
  if(e.human){
@@ -1023,8 +1143,9 @@ function enemyTraitSummary(e){if(e?.tactic&&TACTIC_TRAITS[e.tactic])return TACTI
 function enemyNextIntent(e,c,region=1){
  if(!e||e.items||!c)return null;
  const eta=Math.max(0,(c.nextEnemy||2)-(c.t||0));
- if((c.enemyStun||0)>0)return {icon:'❄',label:'Đang bị ngắt chiêu',desc:'Mất lượt tấn công trong nhịp này',danger:'stunned',eta};
+ if((c.enemyStun||0)>0)return {icon:'❄',label:'Đang bị ngắt chiêu',desc:'Đòn kế tiếp bị trì hoãn, không bỏ qua chiêu trong chuỗi',danger:'stunned',eta};
  const n=(c.enemyActions||0)+1;
+ const move=enemyPatternStep(e,n);if(move)return {icon:enemyPattern(e).icon,label:move.name,desc:patternMoveText(e,move),danger:move.mult>=1.4?'heavy':move.mult<=.7?'normal':'special',eta};
  if(e.tactic==='chan_tinh'&&n%tidalInterval(c)===0)return {icon:'💥',label:e.name+' · Phá khiên',desc:`Phá ${Math.round(tidalBreak(c)*100)}% khiên · ~${Math.round(e.atk*1.25)} ST · hở 2 giây`,danger:'boss',eta};
  if(e.tactic==='ho_tinh'&&n%3===0)return {icon:'🦊',label:'Hồ Tinh Mê Hoặc',desc:`Khóa ${c.bossPhase===2?'món đánh mạnh nhất':'1 món sắp kích hoạt'} trong 2s · ~${e.atk} ST`,danger:'special',eta};
  if(e.tactic==='than_giu_cua'&&n%3===0&&c.copiedSkill)return {icon:'🪞',label:'Sao chép · '+c.copiedSkill.name,desc:`Tung lại chiêu mạnh nhất của ngươi (~${Math.round(c.copiedSkill.dmg)} ST)`,danger:'boss',eta};
@@ -1053,13 +1174,15 @@ function enemyNextIntent(e,c,region=1){
 }
 function enemyTraitBox(e){
  const t=enemyTraitSummary(e);if(!t)return '';
- const traits=[t];if(e.boss&&e.tactic){const a=bossAspect(e);traits.push({title:'Cuồng hóa · '+a.label,detail:a.desc,counter:a.counter});const unique=bossPhaseDetail(e);if(unique)traits.push(unique);}
- return traits.map((v,i)=>`<div class="enemy-trait-box"><b>✦ ${esc(v.title)}</b><p>${esc(v.detail)} ${i===0?hazard(e):''}</p></div>`).join('');
+ const traits=[t];if(e.affix&&ENEMY_AFFIXES[e.affix])traits.push({title:ENEMY_AFFIXES[e.affix].name,detail:ENEMY_AFFIXES[e.affix].detail});if(e.lastStand&&BOSS_LAST_STAND[e.tactic])traits.push(BOSS_LAST_STAND[e.tactic]);if(e.boss&&e.tactic){const a=bossAspect(e);traits.push({title:'Cuồng hóa · '+a.label,detail:a.desc,counter:a.counter});const unique=bossPhaseDetail(e);if(unique)traits.push(unique);}
+ return traits.map((v,i)=>`<div class="enemy-trait-box"><b>✦ ${esc(v.title)}</b><p>${esc(v.detail)} ${i===0?hazard(e):''}</p></div>`).join('')+enemyPatternMarkup(e,current()?.enemy===e&&current()?.phase==='battle'?current().combat:null);
 }
 function enemyIntentBanner(r){
  const intent=enemyNextIntent(r.enemy,r.combat,r.region);if(!intent)return '';
+ if(ENEMY_AFFIXES[r.enemy.affix]&&intent.danger!=='stunned'&&((r.combat.enemyActions||0)+1)%3===0)intent.desc+=' · '+ENEMY_AFFIXES[r.enemy.affix].name;
+ const pat=enemyPattern(r.enemy),step=pat?' · Nhịp '+((r.combat.enemyActions||0)%pat.moves.length+1)+'/'+pat.moves.length:'';
  const when=intent.danger==='stunned'?'Nhịp này':intent.eta<=1?'Sắp tung (1s)':'Sau '+intent.eta+'s';
- return `<div class="enemy-intent-bar intent-${intent.danger}"><span class="intent-icon">${intent.icon}</span><div class="intent-copy">${r.enemy?.boss?`<small class="boss-phase-tag">Giai đoạn ${r.combat?.bossPhase||1}/2 · ${r.combat?.bossPhase===2?(bossPhaseDetail(r.enemy)?.title||'Nổi giận'):'Thăm dò'}</small>`:''}<b>Địch sắp ra đòn · ${esc(intent.label)}</b><small>${esc(intent.desc)}</small></div><span class="intent-eta">${when}</span></div>`;
+ return `<div class="enemy-intent-bar intent-${intent.danger}"><span class="intent-icon">${intent.icon}</span><div class="intent-copy">${r.enemy?.boss?`<small class="boss-phase-tag">Giai đoạn ${r.combat?.bossPhase||1}/2 · ${r.combat?.bossPhase===2?(bossPhaseDetail(r.enemy)?.title||'Nổi giận'):'Thăm dò'}</small>`:''}<b>Địch sắp ra đòn · ${esc(intent.label+step)}</b><small>${esc(intent.desc)}</small></div><span class="intent-eta">${when}</span></div>`;
 }
 function bossAspect(node){return BOSS_ASPECTS[node?.aspect]||BOSS_ASPECTS.fire;}
 // A missing route key means the original 3.4 graph.
@@ -1072,11 +1195,28 @@ const TRAILS=[
 ].map(t=>({...t,edges:[[0,1],[0,2],[1,3],[1,4],[2,4],[2,5],...t.middle,...t.late,[8,10],[9,10]]}));
 function trail(r=current()){const k=r?.nodes?.[0]?.trail;return Number.isInteger(k)?TRAILS[k]:null;}
 const LONG_MAP_POS={0:[500,910],1:[275,790],2:[740,790],3:[165,660],4:[500,660],5:[835,660],6:[300,530],7:[720,530],8:[220,400],9:[775,400],11:[290,275],12:[715,275],13:[235,150],14:[770,150],10:[500,65]};
-function longRoute(r){return r?.nodes?.length===15&&r.nodes[0]?.longTrail===true;}
+const TERRAIN_ROWS=[[0],[1,2,15],[3,4,5,16],[6,7,17,18],[8,9,19,20],[11,12,21,22],[13,14,23],[10]];
+function terrainRoute(r){return r?.nodes?.length===24&&r.nodes[0]?.terrainTrail===1;}
+function longRoute(r){return terrainRoute(r)||(r?.nodes?.length===15&&r.nodes[0]?.longTrail===true);}
+function terrainEdges(r){
+ const key=r.nodes[0].trail||0,links=[];
+ const lane=(i,n)=>(i+.5)/n;
+ for(let d=0;d<TERRAIN_ROWS.length-1;d++){
+  const from=TERRAIN_ROWS[d],to=TERRAIN_ROWS[d+1];
+  from.forEach((id,i)=>{
+   const count=d===0?to.length:Math.min(to.length,2+((d+i+key)%3===0?1:0));
+   const order=to.map((b,j)=>({b,j,dist:Math.abs(lane(i,from.length)-lane(j,to.length))+((key+d)%2===0?j:-j)*.0001})).sort((a,b)=>a.dist-b.dist);
+   for(const p of order.slice(0,count))links.push([id,p.b]);
+  });
+  to.forEach((id,j)=>{if(!links.some(([,b])=>b===id)){const i=Math.min(from.length-1,Math.floor(lane(j,to.length)*from.length));links.push([from[i],id]);}});
+ }
+ return links;
+}
 function routeLength(r=current()){return longRoute(r)?7:5;}
-function mapPos(id,r=current()){return (longRoute(r)?LONG_MAP_POS:MAP_POS)[id];}
-function mapShapeOK(r){return Array.isArray(r?.nodes)&&((r.nodes.length===11&&!r.nodes[0]?.longTrail)||longRoute(r))&&r.nodes.every((n,i)=>n.id===i&&['start','battle','elite','boss','treasure','merchant','event','rest'].includes(n.type))&&r.nodes[0].type==='start'&&r.nodes[10].type==='boss'&&(!longRoute(r)||!!trail(r));}
+function mapPos(id,r=current()){return terrainRoute(r)?mapChartPosition(id,r): (longRoute(r)?LONG_MAP_POS:MAP_POS)[id];}
+function mapShapeOK(r){return Array.isArray(r?.nodes)&&((r.nodes.length===11&&!r.nodes[0]?.longTrail)||longRoute(r))&&r.nodes.every((n,i)=>n&&n.id===i&&['start','battle','elite','boss','treasure','merchant','event','rest'].includes(n.type))&&r.nodes[0].type==='start'&&r.nodes[10].type==='boss'&&(!longRoute(r)||!!trail(r))&&(!terrainRoute(r)||TERRAIN_ROWS.every((row,d)=>row.every(id=>r.nodes[id].depth===d&&(id===0||id===10||!['start','boss'].includes(r.nodes[id].type)))));}
 function edges(r=current()){
+ if(terrainRoute(r))return terrainEdges(r);
  const base=trail(r)?.edges||MAP_EDGES;
  return longRoute(r)?[...base.filter(([a,b])=>b!==10),[8,11],[8,12],[9,11],[9,12],[11,13],[11,14],[12,13],[12,14],[13,10],[14,10]]:base;
 }
@@ -1092,14 +1232,14 @@ const LANDS=[
  ['Phong Châu','Bến Hạc','Rừng Cọ','Đền Hạ','Đồi Chè','Làng Gốm','Bãi Bồi','Dốc Trám','Đền Trung','Rừng Thiêng','Đỉnh Nghĩa Lĩnh','Gốc Xương Cuồng'],
  ['Đầm Giao Long','Bến Lau','Rừng Tre','Miếu Nước','Thác Bạc','Xóm Chài','Cồn Lau','Khe Đá','Bến Trăng','Ghềnh Bọt','Đáy Đầm','Vực Thuồng Luồng']
 ];
-function landFor(nodes){return LANDS[(nodes[10]?.innerBoss??-1)+1]||LANDS[0];}
+function landFor(nodes){const v=regionVariant(nodes?.[0]?.regionId);if(v?.places)return [v.name,...v.places];return LANDS[(nodes[10]?.innerBoss??-1)+1]||LANDS[0];}
 const LAND_STORIES=[
  {art:'ho-tay',desc:'Bến nước, lũy tre và những rặng sen. Người làng đang cầu mong Hồ Tinh thôi quấy nhiễu.'},
  {art:'bien-dong',desc:'Làng chài nép dưới ghềnh đá. Sóng dữ ngoài khơi báo hiệu Ngư Tinh còn ẩn mình.'},
  {art:'phong-chau',desc:'Rừng cọ, đồi đất đỏ và mái đền bên sườn núi. Mộc Tinh đe dọa vùng đất tổ.'},
  {art:'dam-giao-long',desc:'Bến lau, hàng dừa nước và đầm lầy mênh mông. Thuồng Luồng nổi sóng dưới vực sâu.'}
 ];
-function landStory(r=current()){return LAND_STORIES[(r?.nodes?.[10]?.innerBoss??-1)+1]||LAND_STORIES[0];}
+function landStory(r=current()){const v=regionVariant(r?.nodes?.[0]?.regionId);if(v?.name)return {art:v.art,desc:v.intro};return LAND_STORIES[(r?.nodes?.[10]?.innerBoss??-1)+1]||LAND_STORIES[0];}
 function landScene(r=current()){return 'Assets/backgrounds/land-'+landStory(r).art+'.webp';}
 function locationScene(r,e){return e?.ghost?'Assets/backgrounds/arena2.webp':landScene(r);}
 
@@ -1114,8 +1254,15 @@ function pathHint(id,r=current()){
  if(id===10)return 'Chặng cuối';
  return 'Sau điểm này · '+(hint('merchant')?'Còn chợ':'Hết chợ')+' · '+(hint('rest')?'Còn suối':'Hết suối');
 }
-function makeMap(region=1,previous=null,checkpoint=false){
- const pick=xs=>xs[Math.floor(Math.random()*xs.length)];
+const ROUTE_MOODS=[
+ {id:'festival',name:'Ngày hội làng',desc:'Nhiều chuyện dọc đường hơn.',first:'event',second:'event'},
+ {id:'unrest',name:'Đường náo động',desc:'Nhiều yêu thú và tinh anh hơn, nhiều cơ hội chiến lợi phẩm.',first:'battle',second:'elite'},
+ {id:'trade',name:'Đường thương hồ',desc:'Nhiều chỗ tìm rương đồ hơn.',first:'treasure',second:'treasure'},
+ {id:'quiet',name:'Đường ven làng',desc:'Có thêm cơ hội nghỉ và chuyện bên đường.',first:'rest',second:'event'}
+];
+function routeMood(r=current()){return ROUTE_MOODS.find(m=>m.id===r?.nodes?.[0]?.routeMood)||null;}
+function makeLegacyMap(region=1,previous=null,checkpoint=false){
+ const pick=xs=>xs[Math.floor(gameRandom()*xs.length)];
  const key=pick(TRAILS.map((_,i)=>i).filter(i=>i!==previous?.[0]?.trail));
  const plan=TRAILS[key];
  const types=['start',pick(['battle','event','treasure']),pick(['battle','event','treasure']),
@@ -1123,6 +1270,9 @@ function makeMap(region=1,previous=null,checkpoint=false){
   pick(['battle','elite','treasure']),pick(['battle','elite','event']),pick(['elite','battle','treasure']),pick(['elite','battle','treasure']),'boss'];
  const openingBattle=pick([1,2]);types[openingBattle]='battle';types[openingBattle===1?2:1]='event';
  types[plan.shop]='merchant';types[plan.rest]='rest';
+ const mood=pick(ROUTE_MOODS.filter(m=>m.id!==previous?.[0]?.routeMood));
+ const early=pick([3,4,5].filter(i=>i!==plan.shop&&(!checkpoint||i!==4)));const later=pick([6,7].filter(i=>i!==plan.shop));
+ types[early]=mood.first;types[later]=mood.second;
  if(!types.slice(6,10).some(t=>t==='elite'))types[plan.rest===8?9:8]='elite';
  if(checkpoint){
   types[1]='battle';types[2]='event';
@@ -1130,24 +1280,67 @@ function makeMap(region=1,previous=null,checkpoint=false){
  }
  // One additional opportunity and one optional risk/rest before the boss.
  types.push('event','treasure','elite','rest');
- if(Math.random()<.5)[types[11],types[12]]=[types[12],types[11]];
- if(Math.random()<.5)[types[13],types[14]]=[types[14],types[13]];
+ if(gameRandom()<.5)[types[11],types[12]]=[types[12],types[11]];
+ if(gameRandom()<.5)[types[13],types[14]]=[types[14],types[13]];
  const nodes=types.map((type,id)=>({id,type,depth:id===10?7:id>=13?6:id>=11?5:[0,1,1,2,2,2,3,3,4,4][id],visited:id===0,completed:id===0}));
- nodes[0].trail=key;nodes[0].longTrail=true;
+ nodes[0].trail=key;nodes[0].longTrail=true;nodes[0].routeMood=mood.id;
  const boss=nodes[10];
  if(region>=2&&region<=4)boss.innerBoss=region-2;
  else if(region>=5)boss.innerBoss=pick(INNER_BOSSES.map((_,i)=>i).filter(i=>i!==previous?.[10]?.innerBoss));
  boss.aspect=pick(['fire','guard','lightning','shatter','drain'].filter(a=>a!==previous?.[10]?.aspect));
  const land=landFor(nodes),extra=[['Đình Sen','Bến Trăng','Cầu Gỗ','Vườn Bưởi'],['Bến Cá','Miếu Sóng','Bãi Vỏ Ốc','Mũi Đá'],['Đồi Cọ','Bến Hạc','Làng Tre','Đền Thượng'],['Bãi Dừa','Xóm Lau','Bến Gạo','Cầu Đầm']][(boss.innerBoss??-1)+1]||['Bến Trăng','Miếu Đá','Đồi Cỏ','Suối Rừng'];
+ const beasts=BEAST_ENEMIES.map((_,i)=>i).filter(i=>region<2||i>=BEAST_ENEMIES.length-EXTRA_BEASTS.length),humans=HUMAN_ENCOUNTERS.map((_,i)=>i);let bDeck=beasts.slice(),hDeck=humans.slice();const take=deck=>deck.splice(Math.floor(gameRandom()*deck.length),1)[0];
  for(const n of nodes){
   n.label=n.type==='merchant'?'Chợ '+land[0]:n.type==='rest'?(n.id>=13?'Trạm nghỉ cuối đường':'Suối Ngọc'):n.id>=11?extra[n.id-11]:land[n.id+1];
-  if(n.type==='battle')n.enemyIndex=pick(BEAST_ENEMIES.map((_,i)=>i).filter(i=>region<2||i>=BEAST_ENEMIES.length-EXTRA_BEASTS.length));
-  if(n.type==='elite')n.enemyIndex=Math.floor(Math.random()*HUMAN_ENCOUNTERS.length);
+  if(n.type==='battle'){if(!bDeck.length)bDeck=beasts.slice();n.enemyIndex=take(bDeck);}
+  if(n.type==='elite'){if(!hDeck.length)hDeck=humans.slice();n.enemyIndex=take(hDeck);}
  }
  return nodes;
 }
+// Larger map, same seven stops per route so rewards cannot be farmed by circling.
+function makeMap(region=1,previous=null,checkpoint=false){
+ const nodes=makeLegacyMap(region,previous,checkpoint),key=nodes[0].trail;
+ const plan=validCampaign(previous?.[0]?.campaign)?previous[0].campaign.slice():previous?['ho-tay','bien-dong','phong-chau','dam-giao-long']:campaignPlan();
+ nodes[0].campaign=plan;if(region<=4)nodes[0].regionId=plan[region-1];const variant=regionVariant(nodes[0].regionId);
+ if(variant?.mood&&variant.mood!==previous?.[0]?.routeMood&&gameRandom()<.65)nodes[0].routeMood=variant.mood;const mood=routeMood({nodes});
+ const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(gameRandom()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
+ const layouts=[['start'],['battle','event','battle'],['merchant','treasure','rest','battle'],['battle','elite','battle','elite'],['merchant','event','treasure','rest'],['battle','elite','battle','elite'],['rest','elite','treasure'],['boss']];
+ if(mood?.id==='unrest')layouts[4][1]='battle';
+ if(mood?.id==='festival')layouts[4][2]='event';
+ if(mood?.id==='trade')layouts[4][1]='treasure';
+ if(mood?.id==='quiet')layouts[1][2]='event';
+ const land=landFor(nodes),extras=variant?.extras||[
+ ['Bãi Sen','Bến Gốm','Xóm Trúc','Gò Cỏ','Cầu Đá','Bờ Lau','Bến Đò','Rặng Đa','Đồi Chè'],
+ ['Lạch Sâu','Bến Muối','Xóm Lưới','Bãi Cát','Cầu Ván','Ghềnh Sò','Bến Buồm','Đảo Gió','Mũi Trăng'],
+ ['Đồi Cau','Bến Hạc','Xóm Gốm','Gò Đá','Cầu Tre','Rặng Cọ','Đền Giếng','Bãi Trám','Đồi Thông'],
+ ['Bãi Bồi','Xóm Gạo','Bến Dừa','Gò Lau','Cầu Khỉ','Rạch Sậy','Vườn Tre','Bờ Trăng','Bến Nước']
+ ][(nodes[10].innerBoss??-1)+1]||[];
+ const beasts=BEAST_ENEMIES.map((_,i)=>i).filter(i=>region<2||i>=BEAST_ENEMIES.length-EXTRA_BEASTS.length),humans=HUMAN_ENCOUNTERS.map((_,i)=>i);
+ // Populate IDs in place, preserving IDs 0 and 10 for all older game systems.
+ for(let i=15;i<24;i++)nodes[i]={id:i,visited:false,completed:false};
+ nodes[0].terrainTrail=1;nodes[0].dangerVersion=1;
+ TERRAIN_ROWS.forEach((row,d)=>{
+  const kinds=d===0||d===7?layouts[d]:shuffle(layouts[d]);
+  // Two distinct early branches always exist, including at least one encounter.
+  if(checkpoint&&d===1){kinds[0]='battle';kinds[1]='event';}
+  const used={battle:new Set(),elite:new Set()};
+  row.forEach((id,i)=>{
+   const n=nodes[id];n.type=kinds[i];n.depth=d;delete n.enemyIndex;
+   if(id===0){n.label='Bến khởi hành';return;}if(id===10){n.label=land.at(-1);return;}
+   const place=id>=15?(extras[id-15]||'Xóm ven đường'):id>=11?['Đình Làng','Cầu Gỗ','Miếu Đá','Bến Trăng'][id-11]:land[id+1];
+   n.label=n.type==='merchant'?'Chợ '+place:n.type==='rest'?'Suối '+place:place;
+   if(n.type==='battle'||n.type==='elite'){
+    const pool=n.type==='battle'?beasts:humans,available=pool.filter(x=>!used[n.type].has(x)),deck=available.length?available:pool;
+    n.enemyIndex=deck[Math.floor(gameRandom()*deck.length)];used[n.type].add(n.enemyIndex);
+   }
+  });
+ });
+ // A rare optional six-star encounter in the penultimate branch. Never replace the main boss.
+ if(region>=2&&region<=4&&gameRandom()<.17){const n=nodes[TERRAIN_ROWS[6].find(id=>nodes[id].type==='elite')];if(n){n.hiddenBoss=true;n.label='Hang Yêu Ẩn';n.aspect='guard';}}
+ return nodes;
+}
 function initialItems(){return [Object.assign(makeItem('feng_sword'),{x:0,y:0}),Object.assign(makeItem('wood_armor'),{x:1,y:0}),Object.assign(makeItem('fire_talisman'),{x:3,y:0}),Object.assign(makeItem('qi_pill'),{x:4,y:0}),Object.assign(makeItem('gather_jade'),{x:4,y:1}),Object.assign(makeItem('purple_ring'),{x:6,y:0})];}
-function newRun(force=false,sectId=null,startFloor=1){if(!sectId){beginHeroSelection(force);return;}if(current()&&!force&&!['defeat','victory'].includes(current().phase)){if(!confirm('Bắt đầu chuyến thám hiểm mới? Tiến trình chuyến hiện tại sẽ kết thúc.'))return;}if(state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}syncMeta();state.pending=null;state.pendingSource=null;state.selected=null;reservePage=0;state.meta.battlesWon??=0;state.meta.heroRules=1;state.meta.unlockedHeroes??=[];state.meta.runs++;const floor=startFloor>=3&&(state.meta.maxFloor||1)>=3?3:1;const sect=sectFor(sectId),[startBagW,startBagH]=START_BAGS[Math.min(2,metaLv('bag_start'))],items=initialSectItems(sect,startBagW,startBagH);let heirloomNote='';if(metaLv('heirloom')>0&&state.meta.lastHeirloom&&itemDef(state.meta.lastHeirloom)){const h=makeItem(state.meta.lastHeirloom);let pos=null;for(let rot=0;rot<4&&!pos;rot++){h.rot=rot;for(let y=0;y<startBagH&&!pos;y++)for(let x=0;x<startBagW&&!pos;x++)if(canPlace(h,x,y,items,h.uid,startBagW,startBagH,null))pos={x,y};}if(pos){Object.assign(h,pos);items.push(h);heirloomNote=' Mang theo truyền thừa: '+itemDef(h.id).name+'.';}}const startRank=floor>=3?3:0,startExp=RANKS[startRank].need,st=buildStats(items,state.meta.atkBonus,state.meta.hpBonus,sect.id,startRank,metaLv('limit_break'));state.run={journey:state.meta.runs,region:floor,floorMod:rollFloorMod(floor),difficulty:nextDifficulty,sect:sect.name,sectId:sect.id,bagW:startBagW,bagH:startBagH,exp:startExp,rank:startRank,nodes:makeMap(floor,null,floor===3),enemyPoolVersion:2,bagLayoutVersion:2,currentNode:0,activeNode:null,selectedNode:1,visited:[0],completed:[0],phase:'map',items,reserve:[],npcPromises:{},gold:35+metaLv('gold')*10+(floor>=3?36:0),hp:st.hpMax,enemy:null,battleStarted:false,round:0,log:[],rewardOptions:[],shop:[],event:null,rerollsLeft:metaLv('reroll'),reviveUsed:false,blessingPending:true,potions:['hp_pot'],ascension:nextAscension||0};if(state.run.ascension>=4)state.run.gold=Math.max(0,state.run.gold-10);if(state.run.ascension>=9){state.run.hpPenaltyPct=(state.run.hpPenaltyPct||0)+.10;state.run.hp=Math.max(1,Math.min(state.run.hp,stats().hpMax));}if(state.run.ascension>=6)addCurseToBag(state.run,Math.random()<.5?'curse_tam_ma':'curse_da_am');if(heirloomNote)ledger(heirloomNote.trim(),'good');save();render();toast('Hành trình mới tại Tầng '+floor+' bắt đầu!'+(heirloomNote?' '+heirloomNote.trim():''));}
+function newRun(force=false,sectId=null,startFloor=1){if(DAILY_DATE&&!dailyInitializing){toast('Mỗi ngày một chuyến thử thách. Về trang chính để chơi thường.');return;}if(!sectId){beginHeroSelection(force);return;}if(current()&&!force&&!['defeat','victory'].includes(current().phase)){if(!confirm('Bắt đầu chuyến thám hiểm mới? Tiến trình chuyến hiện tại sẽ kết thúc.'))return;}if(state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}syncMeta();state.pending=null;state.pendingSource=null;state.selected=null;reservePage=0;state.meta.battlesWon??=0;state.meta.heroRules=1;state.meta.unlockedHeroes??=[];state.meta.runs++;const floor=startFloor>=3&&(state.meta.maxFloor||1)>=3?3:1;const sect=sectFor(sectId),[startBagW,startBagH]=START_BAGS[Math.min(2,metaLv('bag_start'))],items=initialSectItems(sect,startBagW,startBagH);let heirloomNote='';if(metaLv('heirloom')>0&&state.meta.lastHeirloom&&itemDef(state.meta.lastHeirloom)){const h=makeItem(state.meta.lastHeirloom);let pos=null;for(let rot=0;rot<4&&!pos;rot++){h.rot=rot;for(let y=0;y<startBagH&&!pos;y++)for(let x=0;x<startBagW&&!pos;x++)if(canPlace(h,x,y,items,h.uid,startBagW,startBagH,null))pos={x,y};}if(pos){Object.assign(h,pos);items.push(h);heirloomNote=' Mang theo truyền thừa: '+itemDef(h.id).name+'.';}}const startRank=floor>=3?3:0,startExp=RANKS[startRank].need,st=buildStats(items,state.meta.atkBonus,state.meta.hpBonus,sect.id,startRank,metaLv('limit_break'));state.run={journey:state.meta.runs,region:floor,floorMod:rollFloorMod(floor),difficulty:nextDifficulty,sect:sect.name,sectId:sect.id,bagW:startBagW,bagH:startBagH,exp:startExp,rank:startRank,nodes:makeMap(floor,null,floor===3),enemyPoolVersion:2,bagLayoutVersion:2,currentNode:0,activeNode:null,selectedNode:null,visited:[0],completed:[0],phase:'map',items,reserve:[],npcPromises:{},gold:35+metaLv('gold')*10+(floor>=3?36:0),hp:st.hpMax,enemy:null,battleStarted:false,round:0,log:[],rewardOptions:[],shop:[],event:null,rerollsLeft:metaLv('reroll'),reviveUsed:false,blessingPending:true,potions:['hp_pot'],ascension:nextAscension||0};if(state.run.ascension>=4)state.run.gold=Math.max(0,state.run.gold-10);if(state.run.ascension>=9){state.run.hpPenaltyPct=(state.run.hpPenaltyPct||0)+.10;state.run.hp=Math.max(1,Math.min(state.run.hp,stats().hpMax));}if(state.run.ascension>=6)addCurseToBag(state.run,gameRandom()<.5?'curse_tam_ma':'curse_da_am');if(heirloomNote)ledger(heirloomNote.trim(),'good');save();render();toast('Hành trình mới tại Tầng '+floor+' bắt đầu!'+(heirloomNote?' '+heirloomNote.trim():''));}
 function statsForItems(items){let hp=100+state.meta.hpBonus;items.forEach(it=>{hp+=(itemDef(it.id).stats.hp||0);});return {hp};}
 const RIVAL_TEMPLATES=[
  ['Thạch Sanh','Thánh Gióng',1,['feng_sword','sword_manual','gather_jade','wood_armor']],
@@ -1228,7 +1421,7 @@ function trainingAppearance(){
 function initRivals(r){
  if(!Array.isArray(r.rivals)||!r.rivals.length){
   r.rivalTurn=0;r.rivalLog=[];r.claims={};
-  r.rivals=RIVAL_TEMPLATES.map(([name,sect,art,ids],i)=>{const a={id:i,name,sect,art:RIVAL_ART[i].portrait,node:0,items:[],hp:100,gold:20,alive:true,steps:0,history:[],temperament:['cautious','bold','merchant'][Math.floor(Math.random()*3)],last:'Chuẩn bị khởi hành'};(r.difficulty==='easy'?ids.slice(0,-1):ids).forEach(id=>rivalAdd(a,id));if(r.difficulty==='hard')rivalAdd(a,'qi_pill');if(r.region>=2){['qi_pill','gather_jade','blood_ring','thunder_sword'].forEach(id=>rivalAdd(a,id));if(r.region>=3)rivalAdd(a,'iron_armor');if(r.region>=4)rivalAdd(a,'ancient_sword');a.gold+=20*(r.region-1);a.name=['Lê Lợi','Thục Phán','Công Chúa Tiên Dung','Lý Thường Kiệt','Âu Cơ','Nguyễn Minh Không'][i];}a.hp=rivalStats(a).hpMax;return a;});
+  r.rivals=RIVAL_TEMPLATES.map(([name,sect,art,ids],i)=>{const a={id:i,name,sect,art:RIVAL_ART[i].portrait,node:0,items:[],hp:100,gold:20,alive:true,steps:0,history:[],temperament:['cautious','bold','merchant'][Math.floor(gameRandom()*3)],last:'Chuẩn bị khởi hành'};(r.difficulty==='easy'?ids.slice(0,-1):ids).forEach(id=>rivalAdd(a,id));if(r.difficulty==='hard')rivalAdd(a,'qi_pill');if(r.region>=2){['qi_pill','gather_jade','blood_ring','thunder_sword'].forEach(id=>rivalAdd(a,id));if(r.region>=3)rivalAdd(a,'iron_armor');if(r.region>=4)rivalAdd(a,'ancient_sword');a.gold+=20*(r.region-1);a.name=['Lê Lợi','Thục Phán','Công Chúa Tiên Dung','Lý Thường Kiệt','Âu Cơ','Nguyễn Minh Không'][i];}a.hp=rivalStats(a).hpMax;return a;});
   return;
  }
  r.rivalTurn=Number.isFinite(Number(r.rivalTurn))?Math.max(0,Math.floor(Number(r.rivalTurn))):0;
@@ -1259,7 +1452,7 @@ function rivalLog(msg){const r=current();r.rivalLog.unshift(msg);r.rivalLog=r.ri
 function estimateRivalEncounter(a,foe){const st=rivalStats(a),skills=a.items.map(i=>linkedSkill(i,a.items,a,st)).filter(Boolean),need=skills.reduce((n,q)=>n+(q.cost||0)/q.cd,0),supply=1+Math.floor(st.qi/12)+skills.reduce((n,q)=>n+(q.energy||0)/q.cd,0)*.8,energy=Math.min(1,supply/Math.max(.1,need));const basic=Math.max(5,st.atk);const dps=Math.max(1,basic*.78-foe.def)/2+skills.reduce((n,q)=>n+(q.damage?Math.max(1,q.damage-foe.def*(1-(q.pierce||0)))/q.cd*energy:0),0);const turns=Math.max(2,Math.ceil(foe.maxHp/Math.max(1,dps)));const hazard=foe.art==='snake'||foe.style==='fire'?1.28:foe.art==='cultist'||foe.boss?1.2:1.1;const damage=Math.max(1,foe.atk-st.def)*Math.floor(turns/2)*hazard;const sustain=skills.reduce((n,q)=>n+((q.heal||0)+(q.shield||0))/(q.once?Math.max(1,turns):q.cd)*energy,0)*turns*.55;return Math.max(3,Math.round(damage-sustain));}
 function rivalRouteScore(a,id,r){
  const n=r.nodes[id],st=rivalStats(a),hp=a.hp/Math.max(1,st.hpMax),power=rivalPower(a),used=rivalUsedCells(a),hasHeal=a.items.some(it=>ACTIVE[it.id]?.heal||itemDef(it.id).cat==='cauldron'),hasShield=a.items.some(it=>ACTIVE[it.id]?.shield)||st.def>=8;
- let score=Math.random()*.28;const personality=a.temperament||'balanced';if(personality==='cautious'&&n.type==='rest')score+=.2;if(personality==='bold'&&['battle','elite'].includes(n.type)&&hp>.78)score+=.18;if(personality==='merchant'&&['merchant','treasure'].includes(n.type))score+=.18;
+ let score=gameRandom()*.28;const personality=a.temperament||'balanced';if(personality==='cautious'&&n.type==='rest')score+=.2;if(personality==='bold'&&['battle','elite'].includes(n.type)&&hp>.78)score+=.18;if(personality==='merchant'&&['merchant','treasure'].includes(n.type))score+=.18;
  if(n.type==='rest'){score+=hp<.9?( .9-hp)*(hasHeal?3.7:4.2):-.18;if(sectFor(a.sect).id==='alchemy')score+=.12;}
  if(n.type==='treasure'&&!r.claims[id]&&!n.completed&&id!==r.currentNode)score+=1.0+(used<27?.22:0)+(power<70?.18:0);
  if(n.type==='merchant'&&a.gold>=10)score+=.35+(used>28?.28:0)+(a.items.length<7?.15:0);
@@ -1287,7 +1480,7 @@ function advanceRivals(holdNode=null){
    else note=n.id===r.currentNode&&!r.claims[n.id]?'chạm trán ngươi tại':'tìm thấy rương đã mở ở';
   }
   else if(n.type==='battle'||n.type==='elite'){
-   const foe=createEnemy(n),risk=estimateRivalEncounter(a,foe),damage=Math.max(3,Math.round(risk*(.85+Math.random()*.3)));a.hp-=damage;
+   const foe=createEnemy(n),risk=estimateRivalEncounter(a,foe),damage=Math.max(3,Math.round(risk*(.85+gameRandom()*.3)));a.hp-=damage;
    if(a.hp<=0){a.hp=0;a.alive=false;note=(n.type==='elite'?'bị thổ phỉ đánh bại tại':'bị yêu thú loại tại');}
    else{a.gold+=8+stageOf(n)*3;const offers=rivalOffers(a,3),plan=rivalBestOffer(a,offers);if(plan){const old=plan.removeIndex>=0?itemDef(a.items[plan.removeIndex].id).name:null;rivalApplyPlan(a,plan);note=(n.type==='elite'?'đánh bại thổ phỉ, đổi ':'hạ yêu thú, nhặt ')+(old?itemDef(plan.id).name+' thay '+old:itemDef(plan.id).name)+' tại';}else note=(n.type==='elite'?'đánh bại thổ phỉ tại':'hạ yêu thú tại');}
   }
@@ -1297,7 +1490,7 @@ function advanceRivals(holdNode=null){
  }
  // Resolve at most one autonomous duel each turn, away from the player's arrival point.
  const groups={};for(const a of r.rivals)if(a.alive&&a.node!==r.currentNode&&a.node!==10)(groups[a.node]??=[]).push(a);
- for(const group of Object.values(groups)){if(group.length<2||Math.random()>.38)continue;const [a,b]=group.sort(()=>Math.random()-.5),pa=rivalPower(a)*(.8+Math.random()*.4),pb=rivalPower(b)*(.8+Math.random()*.4),win=pa>=pb?a:b,lose=win===a?b:a;win.hp=Math.max(1,win.hp-12);lose.hp=0;lose.alive=false;win.gold+=Math.floor(lose.gold/2);const offers=lose.items.slice().sort((x,y)=>rivalLayoutScore([x],win)-rivalLayoutScore([y],win)).map(x=>x.id);const plan=rivalBestOffer(win,offers);if(plan)rivalApplyPlan(win,plan);win.last='đánh bại '+lose.name;lose.last='bị '+win.name+' loại';r.mapDuel={node:win.node,winner:win.name,loser:lose.name,turn:r.rivalTurn};rivalLog(win.name+' đánh bại '+lose.name+' tại '+nodeLabel(win.node)+(plan?' và đoạt '+itemDef(plan.id).name:'')+'.');break;}
+ for(const group of Object.values(groups)){if(group.length<2||gameRandom()>.38)continue;const [a,b]=group.sort(()=>gameRandom()-.5),pa=rivalPower(a)*(.8+gameRandom()*.4),pb=rivalPower(b)*(.8+gameRandom()*.4),win=pa>=pb?a:b,lose=win===a?b:a;win.hp=Math.max(1,win.hp-12);lose.hp=0;lose.alive=false;win.gold+=Math.floor(lose.gold/2);const offers=lose.items.slice().sort((x,y)=>rivalLayoutScore([x],win)-rivalLayoutScore([y],win)).map(x=>x.id);const plan=rivalBestOffer(win,offers);if(plan)rivalApplyPlan(win,plan);win.last='đánh bại '+lose.name;lose.last='bị '+win.name+' loại';r.mapDuel={node:win.node,winner:win.name,loser:lose.name,turn:r.rivalTurn};rivalLog(win.name+' đánh bại '+lose.name+' tại '+nodeLabel(win.node)+(plan?' và đoạt '+itemDef(plan.id).name:'')+'.');break;}
 }
 function resolveFinalRivals(){const candidates=rivalsAt(10).sort((a,b)=>rivalPower(b)*(.85+b.hp/rivalStats(b).hpMax*.15)-rivalPower(a)*(.85+a.hp/rivalStats(a).hpMax*.15));if(candidates.length<2)return;const champion=candidates[0];for(const a of candidates.slice(1)){a.alive=false;a.hp=0;a.last='Bị '+champion.name+' loại tại đài';champion.hp=Math.max(1,champion.hp-Math.max(4,Math.round(rivalPower(a)*.07)));rivalLog(champion.name+' loại '+a.name+' tại vòng giao đấu.');}champion.last='Thắng vòng giao đấu';}
 function rivalsAt(id){return (current().rivals||[]).filter(a=>a.alive&&a.node===id);}
@@ -1316,20 +1509,60 @@ function nodeById(id){return current().nodes.find(n=>n.id===id);}
 function connected(id){return edges().some(([a,b])=>a===current().currentNode&&b===id);}
 function availableNode(n){return n.id!==0&&!n.visited&&connected(n.id)&&current().phase==='map';}
 function typeForNode(n){return n.type;}
-function chooseNode(id){const n=nodeById(id);if(!n||!availableNode(n))return;current().selectedNode=id;save();render();}
-function enterNode(id){resetReserveCredit();const n=nodeById(id);if(!n||!availableNode(n))return;if(state.pending){toast('Hãy đặt hoặc hủy vật phẩm đang cầm.');return;}current().currentNode=id;current().activeNode=id;current().selectedNode=null;n.visited=true;current().visited.push(id);state.selected=null;state.pending=null;state.pendingSource=null;ledger(`Đã đặt chân đến ${n.label}.`,'muted');
+function chooseNode(id){const n=nodeById(id);if(!n||!availableNode(n)||state.pending)return false;current().selectedNode=id;drawMap();renderMapQuickDock();return true;}
+// No auto-selection on new runs or reloads. Clicking another valid node always previews it first.
+function activateMapNode(id){
+ const r=current(),n=nodeById(id);if(!r||!n||!availableNode(n))return false;
+ if(state.pending){toast('Hãy đặt hoặc hủy vật phẩm đang cầm.');return false;}
+ if(r.selectedNode===id){enterNode(id);return true;}
+ if(chooseNode(id))$('world-map')?.querySelector?.('[data-node="'+id+'"]')?.focus?.({preventScroll:true});
+ return false;
+}
+function clearMapChoice(){const r=current();if(r?.phase!=='map'||r.selectedNode==null)return;r.selectedNode=null;drawMap();renderMapQuickDock();}
+function enterNode(id){const n=nodeById(id);if(!n||!availableNode(n))return;if(state.pending){toast('Hãy đặt hoặc hủy vật phẩm đang cầm.');return;}resetReserveCredit();current().currentNode=id;current().activeNode=id;current().selectedNode=null;n.visited=true;current().visited.push(id);state.selected=null;state.pending=null;state.pendingSource=null;ledger(`Đã đặt chân đến ${n.label}.`,'muted');
  if(n.type==='boss'){current().phase='finalboss';}else continueLocation(n);save();render();}
 
 function stageOf(node){return node.id>=11||node.id===10&&node.depth===7?node.depth:([0,1,1,2,2,2,3,3,4,4,5][node.id]??1);}
 function priceOf(id){const d=itemDef(id);if(d?.curse)return 0;return ({banh_chung:7,trong_dong:19,no_go:17,ao_to:10,low_stone:7,mid_stone:15,qi_pill:8,spring_pill:13,gather_jade:9,cold_pendant:14,purple_ring:12,bronze_cauldron:16,ancient_sword:26,cloud_robe:21,gold_cauldron:22,five_orb:22,seven_star:22,ice_manual:22,fire_fox:23,earth_seal:17,mountain_cauldron:18,earth_blade:25,haste_bell:24,shield_hammer:25,venom_gourd:18,cursed_mirror:23,mythic_thunder_sword:42,mythic_blood_blade:42,mythic_alchemy_cauldron:44,mythic_mountain_hammer:44,mythic_frost_robe:40,mythic_star_array:45,jade_flute:18,soul_lantern:16,iron_fan:16,spirit_boots:17,lotus_mirror:24,dragon_spear:25,ruby_gem:9,amber_gem:9,venom_gem:10,frost_gem:10,sect_sword_scabbard:26,sect_fire_cauldron:26,sect_alchemy_satchel:25,sect_guard_bastion:26,sect_ice_hairpin:25,sect_talisman_brush:25})[id]??(d.rarity==='mythic'?42:d.rarity==='epic'?22:d.rarity==='rare'?15:10);}
 function salePrice(id){const d=itemDef(id);if(d?.curse)return 0;return d.stats.gold||Math.max(2,Math.floor(priceOf(id)*.4));}
 function migrateEncounterPools(r){if(!r||r.enemyPoolVersion>=2)return;for(const n of r.nodes||[]){const old=Number.isInteger(n.enemyIndex)?n.enemyIndex:((n.id*17+(r.journey||1)*13)%5);if(n.type==='battle')n.enemyIndex=old===4?3:old===3?0:Math.max(0,Math.min(2,old));else if(n.type==='elite')n.enemyIndex=([0,1,2,6,4][old]??(n.id%HUMAN_ENCOUNTERS.length));}r.enemyPoolVersion=2;}
-function enemyBaseFor(node){if(node.type==='boss')return INNER_BOSSES[node.innerBoss]||ENEMIES[5];const pool=node.type==='elite'?HUMAN_ENCOUNTERS:BEAST_ENEMIES;const idx=Number.isInteger(node.enemyIndex)&&node.enemyIndex>=0&&node.enemyIndex<pool.length?node.enemyIndex:((node.id*17+(current()?.journey||1)*13)%pool.length);return pool[idx];}
+function enemyBaseFor(node){
+ if(node.hiddenBoss){const b=BEAST_ENEMIES.find(e=>e.art==='golem')||BEAST_ENEMIES[0],main=INNER_BOSSES[current()?.nodes?.[10]?.innerBoss]||ENEMIES[5];return {...b,name:'Yêu Vương Hang Ẩn',kind:'Yêu vương bí ẩn',tactic:'than_giu_cua',hp:Math.round(main.hp*1.08),atk:main.atk,def:main.def+1,desc:'Yêu vương sao chép món đánh mạnh nhất của bạn. Có thể tránh hang và đi đường khác.'};}
+ if(node.type==='boss'){const b=INNER_BOSSES[node.innerBoss]||ENEMIES[5],v=regionVariant(current()?.nodes?.[0]?.regionId);return v?.enemy?{...b,name:v.enemy}:b;}const pool=node.type==='elite'?HUMAN_ENCOUNTERS:BEAST_ENEMIES;const idx=Number.isInteger(node.enemyIndex)&&node.enemyIndex>=0&&node.enemyIndex<pool.length?node.enemyIndex:((node.id*17+(current()?.journey||1)*13)%pool.length);return pool[idx];}
 function isCombatNode(n){return ['battle','elite','boss'].includes(n.type);}
 function encounterLabel(n){if(!isCombatNode(n))return NODE_NAMES[n.type]||'Khởi hành';const b=enemyBaseFor(n);return n.type==='boss'?'Yêu vương · trùm':b.human?'Thổ phỉ trấn thủ':'Yêu thú chiếm đường';}
 function nodeVisual(n){if(isCombatNode(n)){const e=enemyBaseFor(n);return encounterArt(e).sprite;}const typeArt={treasure:13,event:14,rest:15};if(typeArt[n.type]!==undefined)return `Assets/npc/MapSprites/npc-map-${typeArt[n.type]}.webp`;const i=n.type==='merchant'?2:(MAP_LANDMARKS[n.id]??0);return `Assets/Locations/Landmarks/landmark-${String(i).padStart(2,'0')}.webp`;}
 function rivalApproach(){return []}
-function createEnemy(node){const base=enemyBaseFor(node),stage=Math.min(5,stageOf(node)),isBoss=node.type==='boss',isHuman=!!base.human,reg=current()?.region||1,scale=difficulty(current()).scale;// Legacy maps keep the previous formulas through the end of the saved floor.
+const ENEMY_AFFIXES={
+ plated:{name:'Da đá',detail:'Mỗi 3 đòn dựng 8 khiên nếu chưa bị thiêu đốt.'},
+ venom:{name:'Nọc độc',detail:'Mỗi 3 đòn gieo 2 tầng độc nếu không bị khiên chặn hoàn toàn.'},
+ swift:{name:'Nhanh nhẹn',detail:'Mỗi 3 đòn, chuẩn bị đòn kế tiếp nhanh hơn 1 giây.'},
+ thirst:{name:'Hút sức',detail:'Mỗi 3 đòn rút 1 thể lực nếu đánh trúng máu.'}
+};
+const BOSS_LAST_STAND={
+ ho_tinh:{name:'Ảnh cuối',detail:'Ở 25% máu, dựng 12 khiên và chuẩn bị đòn tiếp trong 1 giây.'},
+ chan_tinh:{name:'Lật đất',detail:'Ở 25% máu, phá 25% khiên hiện có của bạn và dựng 10 khiên.'},
+ moc_tinh:{name:'Rễ cuối',detail:'Ở 25% máu, hồi 4% máu tối đa nếu không cháy hoặc nhiễm độc.'},
+ thuong_luong:{name:'Sóng cuối',detail:'Ở 25% máu, rút 2 thể lực và chuẩn bị đòn tiếp trong 1 giây.'}
+};
+function enemyAffix(node,r=current()){
+ if(!r?.nodes[0]?.dangerVersion||node.type==='boss'||node.depth<3||r.region<2)return null;
+ const key=(node.id*17+(r.nodes[0].trail||0)*7+(node.enemyIndex||0)*3+r.region*13);
+ return node.type==='elite'||key%5===0?Object.keys(ENEMY_AFFIXES)[key%4]:null;
+}
+function enemyThreat(e,boss){
+ if(!e)return 0;if(e.hiddenBoss)return 6;if(e.boss)return 5;
+ const power=x=>Math.sqrt(Math.max(1,x.maxHp)*(Math.max(1,x.atk)+x.def*.8));
+ const ratio=power(e)/Math.max(1,power(boss))*(e.affix?1.10:1);
+ const raw=ratio<.40?1:ratio<.59?2:ratio<.73?3:4;
+ return Math.max(e.human?3:1,raw);
+}
+function threatStars(n,r=current()){
+ if(!isCombatNode(n))return 0;
+ return enemyThreat(createEnemy(n),createEnemy(r.nodes[10]));
+}
+function starMarkup(n){const stars=threatStars(n);return stars?'<span class="enemy-stars stars-'+stars+'" aria-label="Nguy hiểm '+stars+'/6">'+ '★'.repeat(stars)+'</span>':'';}
+function createEnemy(node){const base=enemyBaseFor(node),stage=Math.min(5,stageOf(node)),isBoss=node.type==='boss'||!!node.hiddenBoss,isHuman=!!base.human,reg=current()?.region||1,scale=difficulty(current()).scale;// Legacy maps keep the previous formulas through the end of the saved floor.
  const legacy=!trail(),delta=Math.max(0,reg-2);
  const hpFloor=reg<=1?1:legacy?1.55*1.32**delta:1.68*1.26**Math.min(4,delta)*(1+.20*Math.max(0,delta-4));
  const atkFloor=reg<=1?1:legacy?1.35*1.22**delta:1.50*1.19**Math.min(4,delta)*(1+.15*Math.max(0,delta-4));
@@ -1341,12 +1574,13 @@ function createEnemy(node){const base=enemyBaseFor(node),stage=Math.min(5,stageO
  const ascAtk=(asc>=2?1.1:1)*(asc>=10?1.15:1);
  const longBossHp=longRoute(current())&&isBoss?1+Math.min(3,Math.max(0,reg-1))*.06:1,longBossAtk=longRoute(current())&&isBoss?1+Math.min(3,Math.max(0,reg-1))*.03:1;
  const pressureHp=isBoss?1.25:node.type==='elite'?1.24:1.12+Math.min(4,stage-1)*.035,pressureAtk=isBoss?1.20:node.type==='elite'?1.23:1.14+Math.min(4,stage-1)*.035;
- const mult=(isBoss?bossHp*longBossHp:(1+(stage-1)*(reg===1&&!legacy?.16:.23)+(node.type==='elite'?.22:0))*hpFloor)*scale*ascHp*pressureHp;
- const atkMult=(isBoss?bossAtk*longBossAtk:(1+(stage-1)*.17+(node.type==='elite'?.18:0))*atkFloor)*scale*ascAtk*pressureAtk;
- const {sprite,portrait}=encounterArt(base);return {name:base.name,kind:isBoss?'Trùm · Hồi '+reg+' · '+base.kind:base.kind,art:base.art,tactic:base.tactic||null,style:base.style,human:isHuman,sprite,portrait,desc:base.desc+(isBoss?" · "+bossAspect(node).desc:""),aspect:isBoss?(node.aspect||"fire"):null,maxHp:Math.round(base.hp*mult),hp:Math.round(base.hp*mult),atk:Math.round(base.atk*atkMult),def:Math.round(base.def+(stage-1)*.5+(node.type==='elite'?1:0)+defFloor),boss:isBoss};}
+ const terrainHp=terrainRoute(current())?(isBoss?1.12:1+Math.min(5,stage)*.025):1,terrainAtk=terrainRoute(current())?(isBoss?1.08:1+Math.min(5,stage)*.018):1;
+ const mult=(isBoss?bossHp*longBossHp:(1+(stage-1)*(reg===1&&!legacy?.16:.23)+(node.type==='elite'?.22:0))*hpFloor)*scale*ascHp*pressureHp*terrainHp;
+ const atkMult=(isBoss?bossAtk*longBossAtk:(1+(stage-1)*.17+(node.type==='elite'?.18:0))*atkFloor)*scale*ascAtk*pressureAtk*terrainAtk;
+ const {sprite,portrait}=encounterArt(base);return {name:base.name,kind:node.hiddenBoss?'Yêu vương ẩn · Tùy chọn':isBoss?'Trùm · Hồi '+reg+' · '+base.kind:base.kind,art:base.art,tactic:base.tactic||null,pattern:!isBoss&&!base.tactic?ENCOUNTER_PATTERN_IDS[base.name]||null:null,style:base.style,human:isHuman,sprite,portrait,desc:base.desc+(isBoss?" · "+bossAspect(node).desc:""),aspect:isBoss?(node.aspect||"fire"):null,maxHp:Math.round(base.hp*mult),hp:Math.round(base.hp*mult),atk:Math.round(base.atk*atkMult),def:Math.round(base.def+(stage-1)*.5+(node.type==='elite'?1:0)+defFloor),boss:isBoss,hiddenBoss:!!node.hiddenBoss,affix:node.hiddenBoss?null:enemyAffix(node),lastStand:!!(current()?.nodes[0]?.dangerVersion&&isBoss&&BOSS_LAST_STAND[base.tactic])};}
 function rollRewards(){const a=[];while(a.length<3){const id=randomItem(a);if(!a.includes(id))a.push(id);}return a;}
 function normalShopPrice(id,r=current()){return Math.round(priceOf(id)*((r?.ascension||0)>=3?1.2:1));}
-function rollShop(){const count=3+metaLv('shop'),a=[],r=current(),sid=r?.sectId;const common=ITEMS.filter(d=>d.rarity==='common'&&d.cat!=='stone'&&d.cat!=='curse'&&(!d.sectOnly||d.sectOnly===sid));if(common.length)a.push(common[Math.floor(Math.random()*common.length)].id);while(a.length<count){const id=randomItem(['low_stone','mid_stone',...a]);if(!a.includes(id))a.push(id);}const deals=a.map(id=>({id,price:normalShopPrice(id,r)}));if(deals.length&&common.length)deals[0].price=Math.max(salePrice(deals[0].id)+1,Math.floor(deals[0].price*.8));return deals;}
+function rollShop(){const count=3+metaLv('shop'),a=[],r=current(),sid=r?.sectId;const common=ITEMS.filter(d=>d.rarity==='common'&&d.cat!=='stone'&&d.cat!=='curse'&&(!d.sectOnly||d.sectOnly===sid));if(common.length)a.push(common[Math.floor(gameRandom()*common.length)].id);while(a.length<count){const id=randomItem(['low_stone','mid_stone',...a]);if(!a.includes(id))a.push(id);}const deals=a.map(id=>({id,price:normalShopPrice(id,r)}));if(deals.length&&common.length)deals[0].price=Math.max(salePrice(deals[0].id)+1,Math.floor(deals[0].price*.8));return deals;}
 
 const EVENTS=[
  [0,'Bạch hạc dẫn đường','Con hạc trắng nhả xuống một chiếc lông có khắc hình chim Lạc. Nó bay một quãng rồi quay lại, chờ ngươi bước theo.',[['Đi theo bạch hạc',{exp:3}],['Dừng lại hái lá thuốc',{hp:22}]]],
@@ -1391,6 +1625,43 @@ const FRIENDLY_NPCS=[
  {id:4,hero:'alchemy',name:'Mỵ Châu',speech:'Chặng đường còn dài, hãy dừng chân uống chút nước để hồi sức.',heal:30,fallback:{gold:12}},
  {id:5,hero:'talisman',name:'Từ Đạo Hạnh',speech:'Ta có một lá bùa, gửi người đi trừ yêu giữ yên xóm làng.',gift:'fire_talisman',fallback:{exp:3,gold:6}}
 ];
+const NPC_TASKS=[
+ {title:'Giúp dọn đường làng',goal:'Thắng 2 trận yêu thú thường',type:'battle',need:2,gold:15,exp:2},
+ {title:'Giữ yên cửa ải',goal:'Thắng 1 trận tinh anh',type:'elite',need:1,gold:16,exp:2},
+ {title:'Chuyển lời đến chợ',goal:'Hoàn tất 1 phiên chợ bất kỳ',type:'merchant',need:1,gold:9,exp:1},
+ {title:'Mở lối cho người qua sông',goal:'Hoàn tất 3 địa điểm mới',type:'any',need:3,gold:12,exp:1},
+ {title:'Gửi thuốc đến trạm nghỉ',goal:'Hoàn tất 1 trạm nghỉ hoặc suối',type:'rest',need:1,gold:10,exp:1},
+ {title:'Trừ yêu giữ xóm',goal:'Vượt 1 trùm',type:'boss',need:1,gold:16,exp:2}
+];
+function npcTaskDef(id){const n=Number(id);return Number.isInteger(n)&&n>=0&&n<NPC_TASKS.length?NPC_TASKS[n]:null;}
+function npcTasks(r){
+ if(!r.npcTasks||typeof r.npcTasks!=='object'||Array.isArray(r.npcTasks))r.npcTasks={};
+ for(const [id,t] of Object.entries(r.npcTasks)){const q=npcTaskDef(id);if(!q||!t||!Number.isInteger(t.progress)||t.progress<0||t.progress>q.need||!Number.isInteger(t.region)||!Number.isInteger(t.node)||typeof t.done!=='boolean'||t.done!==(t.progress===q.need))delete r.npcTasks[id];}
+ return r.npcTasks;
+}
+function npcTaskChoice(r,npc){
+ const q=NPC_TASKS[npc.id];if(!q||npcTasks(r)[npc.id])return null;
+ return {title:q.title,desc:q.goal+' trong chuyến này · Thưởng '+q.gold+' đồng, '+q.exp+' kinh nghiệm khi hoàn thành (không nhận quà ngay)',npcTask:npc.id};
+}
+function npcTaskCompleteNode(r,n){
+ if(!n||n.completed)return;
+ for(const [id,t] of Object.entries(npcTasks(r))){
+  const q=npcTaskDef(id);
+  if(!q||!t||t.done||!Number.isInteger(t.progress)||t.progress<0||t.progress>=q.need)continue;
+  if(t.region===r.region&&t.node===n.id)continue;
+  if(q.type!=='any'&&q.type!==n.type)continue;
+  t.progress++;
+  if(t.progress>=q.need){
+   t.done=true;r.gold+=q.gold;cultivate(q.exp);
+   ledger(FRIENDLY_NPCS[id].name+' · Hoàn thành '+q.title+' · +'+q.gold+' đồng, +'+q.exp+' kinh nghiệm.','good');
+  }
+ }
+}
+function npcTasksMarkup(r,all=false,only=null){
+ const list=Object.entries(npcTasks(r)).filter(([id,t])=>npcTaskDef(id)&&t&&Number.isInteger(t.progress)&&(all||!t.done)&&(only===null||Number(id)===only));
+ if(!list.length)return all?'<p>Chưa nhận lời nhờ giúp nào.</p>':'';
+ return '<div class="npc-task-list">'+list.map(([id,t])=>{const q=NPC_TASKS[id],count=Math.max(0,Math.min(q.need,t.progress));return `<div class="npc-task-line ${t.done?'task-done':''}"><span><b>${esc(FRIENDLY_NPCS[id].name)}</b> · ${esc(q.goal)}<small>${t.done?'Đã nhận thưởng':'Thưởng '+q.gold+' đồng · '+q.exp+' kinh nghiệm'}</small></span><strong>${count}/${q.need}</strong><i style="--task-progress:${100*count/q.need}%"></i></div>`;}).join('')+'</div>';
+}
 function npcExtraChoice(r,npc){
  const upgrade=(cats,cost,title)=>{const it=r.items.find(i=>cats.includes(itemDef(i.id).cat)&&!i.upgraded&&!itemDef(i.id).curse);
  return it?{title,desc:'−'+cost+' đồng · Rèn '+itemDef(it.id).name+' lên +1',cost,npcUpgrade:it.uid}:null;};
@@ -1406,9 +1677,11 @@ function npcExtraChoice(r,npc){
 }
 function eventChoiceBlocked(r,c){
  if(!c)return 'Lựa chọn không còn.';
+ if(r.event?.chapterVisit&&!npcChapterReady(r,FRIENDLY_NPCS[r.event.npcId]||{}))return 'Chuyện này đã khép lại.';
  if(c.cost&&r.gold<c.cost)return 'Không đủ đồng.';
  if(c.hp<0&&r.hp<=-c.hp)return 'Không đủ máu.';
  if(c.sacrificeRare&&!r.items.some(x=>['rare','epic','mythic'].includes(itemDef(x.id).rarity)))return 'Cần vật phẩm từ bậc Hiếm.';
+ if(c.npcTask!==undefined&&(!npcTaskDef(c.npcTask)||r.event?.npcId!==c.npcTask||npcTasks(r)[c.npcTask]))return 'Lời nhờ này đã được nhận hoặc không còn.';
  if(c.npcPotion&&(r.potions||[]).length>=3)return 'Đai thuốc đã đầy (3/3).';
  if(c.npcUpgrade&&!r.items.some(i=>i.uid===c.npcUpgrade&&!i.upgraded))return 'Món đồ không còn hoặc đã được nâng cấp.';
  if(c.npcCleanse&&!r.items.some(i=>i.uid===c.npcCleanse&&itemDef(i.id).cat==='curse'))return 'Vật nguyền không còn trong túi.';
@@ -1431,21 +1704,78 @@ function npcReturnEvent(r,npc){
  if(cfg.foresight&&!r.mapForesight)choices.push({title:cfg.title,desc:'Soi trước các địa điểm trong hồi',foresight:true});
  if(cfg.heal)choices.push({title:cfg.title,desc:'Hồi '+cfg.heal+' máu',hp:cfg.heal});
  choices.push(cfg.fallback,{title:'Chào từ biệt',desc:'Rời đi'});
- return {npcId:npc.id,hero:npc.hero,art:0,title:npc.name+' · Gặp lại',desc:cfg.speech,returnVisit:true,choices};
+ return {npcId:npc.id,hero:npc.hero,art:0,title:npc.name+' · Gặp lại',desc:cfg.speech+(npcTasks(r)[npc.id]?.done?' Người vui vì việc nhờ lần trước đã hoàn thành.':npcTasks(r)[npc.id]?' Người nhắc lại lời nhờ đang dang dở.':''),returnVisit:true,choices};
+}
+const NPC_EPILOGUES=[
+ {title:'Làng đã yên',desc:'Thạch Sanh đưa bạn qua con đường đã được dọn sạch. Dân làng gửi một túi lương khô.',choices:[{title:'Nhận lương khô',hp:24},{title:'Gửi tiền lại cho dân',exp:3}]},
+ {title:'Lời hứa giữ thành',desc:'An Dương Vương nhận tin cửa ải đã yên. Người gửi một món đồ phòng thân.',choices:[{title:'Nhận Bùa Hộ Thân',kind:'item',itemId:'diamond_talisman'},{title:'Xin đồng đúc nỏ',gold:14}]},
+ {title:'Thuyền buôn về bến',desc:'Tiên Dung trả lời nhắn đã gửi từ phiên chợ trước. Chuyến hàng trở về thuận lợi.',choices:[{title:'Nhận phần hàng',kind:'item',itemId:'gather_jade'},{title:'Nhận phần tiền công',gold:18}]},
+ {title:'Bến nước bình yên',desc:'Yết Kiêu báo người qua sông đã về an toàn. Ông mời bạn uống nước bên bến.',choices:[{title:'Nghỉ bên bến',hp:25},{title:'Học cách xem dòng nước',exp:3}]},
+ {title:'Vườn thuốc hồi sinh',desc:'Mỵ Châu đã nhận được thuốc chuyển đến. Nàng gửi lại một gói thuốc cho người đi xa.',choices:[{title:'Nhận Thuốc Hồi Sức',kind:'item',itemId:'spring_pill'},{title:'Chữa vết thương',hp:28}]},
+ {title:'Tiếng chuông xóm làng',desc:'Từ Đạo Hạnh thắp hương tạ ơn khi yêu vương đã bị đánh bại.',choices:[{title:'Nhận Bùa Sét',kind:'item',itemId:'thunder_talisman'},{title:'Nghe một lời dặn',exp:3}]}
+];
+function npcChapterReady(r,npc){
+ const p=r.npcPromises?.[npc.id],q=npcTasks(r)[npc.id];
+ return !!(p?.done&&Number.isInteger(p.returnRegion)&&p.returnRegion<r.region&&!p.epilogueDone&&q?.done);
+}
+function npcChapterEvent(r,npc){
+ const cfg=NPC_EPILOGUES[npc.id];
+ return {npcId:npc.id,hero:npc.hero,art:0,title:npc.name+' · '+cfg.title,desc:cfg.desc,chapterVisit:true,choices:[...cfg.choices.map(c=>({...c,desc:c.itemId?'Nhận '+itemDef(c.itemId).name:eventDesc(c)})),{title:'Chào từ biệt',desc:'Rời đi không nhận quà'}]};
 }
 function friendlyEvent(r){
+ const chapters=FRIENDLY_NPCS.filter(n=>npcChapterReady(r,n));
+ if(chapters.length)return npcChapterEvent(r,chapters[0]);
  const seen=r.npcSeen??=[];
- const promises=r.npcPromises??={};const returning=FRIENDLY_NPCS.filter(p=>promises[p.id]&&!promises[p.id].done&&promises[p.id].region<r.region);if(returning.length&&Math.random()<.50)return npcReturnEvent(r,returning[Math.floor(Math.random()*returning.length)]);
+ const promises=r.npcPromises??={};const returning=FRIENDLY_NPCS.filter(p=>promises[p.id]&&!promises[p.id].done&&promises[p.id].region<r.region);if(returning.length&&gameRandom()<.50)return npcReturnEvent(r,returning[Math.floor(gameRandom()*returning.length)]);
  let pool=FRIENDLY_NPCS.filter(p=>!seen.includes(p.id));
  if(!pool.length)pool=FRIENDLY_NPCS;
  const preferred=pool.filter(p=>p.hero!==r.sectId&&!heroOpen(SECTS.findIndex(h=>h.id===p.hero)));
- const npc=(preferred.length?preferred:pool)[Math.floor(Math.random()*(preferred.length||pool.length))];
+ const npc=(preferred.length?preferred:pool)[Math.floor(gameRandom()*(preferred.length||pool.length))];
  const choices=[npc.gift?{title:'Nhận '+itemDef(npc.gift).name,desc:'Được tặng món đồ vào túi. Nếu không còn chỗ, có thể chọn quà khác.',kind:'item',itemId:npc.gift}:npc.cash?{title:'Nhận tiền đi đường',desc:'+'+npc.cash+' đồng',gold:npc.cash}:{title:'Nghỉ và chữa thương',desc:'Hồi '+npc.heal+' máu',hp:npc.heal},
  {title:'Xin một lời giúp đỡ khác',desc:eventDesc(npc.fallback),...npc.fallback}];
- const extra=npcExtraChoice(r,npc);if(extra)choices.push(extra);
+ const extra=npcExtraChoice(r,npc);if(extra)choices.push(extra);const task=npcTaskChoice(r,npc);if(task)choices.push(task);
  return {npcId:npc.id,hero:npc.hero,art:0,title:npc.name,desc:npc.speech,choices};
 }
-function rollEvent(){const r=current();if(r.npcFloor!==r.region||Math.random()<.55){r.npcFloor=r.region;return friendlyEvent(r);}let pool=EVENTS.filter(e=>!r.eventSeen.includes(e[0]));if(!pool.length){r.eventSeen=[];pool=EVENTS;}const [art,title,desc,choices]=pool[Math.floor(Math.random()*pool.length)];r.eventSeen.push(art);
+const REGIONAL_EVENTS=[
+ {id:'west_silk',region:1,art:1,title:'Tơ làng ven hồ',desc:'Người thợ dệt gom tiền sửa khung cửi sau đêm yêu thú quấy phá.',choices:[{title:'Góp 7 đồng, lấy áo tơ',cost:7,kind:'item',itemId:'ao_to'},{title:'Giúp dựng khung cửi',hp:-8,gold:12,exp:1},{title:'Không nhận thù lao',exp:1}]},
+ {id:'west_lantern',region:1,art:0,title:'Đèn sen trên mặt hồ',desc:'Một người giữ đình cần ai đó thắp đèn dẫn thuyền lạc vào bến.',choices:[{title:'Lội xuống đặt đèn',hp:-10,gold:14},{title:'Đưa dầu đèn',cost:5,exp:3},{title:'Nghỉ chân bên đình',hp:10}]},
+ {id:'sea_nets',region:2,art:3,title:'Lưới rách ở bến cá',desc:'Dân chài nhờ kéo chiếc lưới mắc vào gốc đá, có một hộp đồ đánh đổi.',choices:[{title:'Gỡ lưới dưới ghềnh',hp:-12,kind:'item',pool:'rare'},{title:'Mua phần cá',cost:5,hp:25},{title:'Chỉ chỗ buộc thuyền',gold:5}]},
+ {id:'sea_salt',region:2,art:5,title:'Gánh muối đường xa',desc:'Người gánh muối muốn đổi một phần hàng để lấy tiền qua bến.',choices:[{title:'Đổi 8 đồng lấy ngọc',cost:8,kind:'item',itemId:'gather_jade'},{title:'Gánh giúp qua bến',hp:-9,gold:15},{title:'Ngồi nghỉ, uống nước',hp:8}]},
+ {id:'wood_bridge',region:3,art:6,title:'Cầu tre gãy',desc:'Nước lũ làm cầu gãy. Dân làng cần người đứng giữ cọc khi nối cầu.',choices:[{title:'Xuống nước giữ cọc',hp:-14,kind:'item',pool:'equipment'},{title:'Góp tiền mua tre',cost:6,exp:4},{title:'Đi vòng qua bãi cỏ',hp:8}]},
+ {id:'wood_copper',region:3,art:2,title:'Tiếng trống giữa rừng',desc:'Một nghệ nhân đang thử lại chiếc trống đồng bị móp trong đêm giông.',choices:[{title:'Đưa 15 đồng sửa trống',cost:15,kind:'item',itemId:'trong_dong'},{title:'Phụ thử tiếng trống',hp:-8,gold:12,exp:2},{title:'Nghe một khúc rồi đi',exp:2}]},
+ {id:'marsh_ginger',region:4,art:4,title:'Vườn gừng ngập nước',desc:'Bà cụ đang thu hoạch gừng trước khi nước đầm dâng thêm.',choices:[{title:'Giúp nhổ gừng',hp:-8,kind:'item',itemId:'qi_pill'},{title:'Mua gừng và nghỉ',cost:5,hp:28},{title:'Chỉ đường về xóm',gold:6}]},
+ {id:'marsh_boat',region:4,art:3,title:'Thuyền lạc trong sương',desc:'Một chiếc thuyền mắc cạn giữa đám lau, chủ thuyền tìm người kéo lên.',choices:[{title:'Cứu thuyền lấy hộp đồ',hp:-16,kind:'item',pool:'rare'},{title:'Mua lời chỉ dòng nước',cost:7,foresight:true},{title:'Đi báo người ở bến',exp:2}]}
+];
+const VARIANT_ROAD_EVENTS={
+ 'co-loa':{title:'Lò đúc bên thành',desc:'Thợ đúc cần chuyển than vào lò trước khi sương xuống.',choices:[{title:'Gánh than giúp thợ',hp:-8,gold:15},{title:'Mua Nỏ Gỗ',cost:12,kind:'item',itemId:'no_go'}]},
+ 'bach-dang':{title:'Giữ cọc qua triều',desc:'Người chèo đò nhờ giữ dây khi nước đang lên.',choices:[{title:'Giữ dây',hp:-10,gold:16},{title:'Trú nước dưới mái',hp:18}]},
+ 'vinh-rong':{title:'Hộp gỗ trong hang',desc:'Thủy triều để lại một hộp đồ dưới chân đảo đá.',choices:[{title:'Lặn lấy hộp',hp:-14,kind:'item',pool:'rare'},{title:'Đợi nước xuống',exp:2}]},
+ 'tan-vien':{title:'Gánh thuốc xuống núi',desc:'Một người hái lá thuốc cần giúp đỡ qua dốc đá.',choices:[{title:'Đỡ gánh thuốc',hp:-8,kind:'item',itemId:'spring_pill'},{title:'Mua lá thuốc',cost:5,hp:24}]},
+ 'hoa-lu':{title:'Tiếng mõ trong hang',desc:'Người giữ am nhờ mang dầu đèn xuống giếng đá.',choices:[{title:'Góp dầu',cost:6,exp:3},{title:'Kéo nước lên',hp:-8,gold:13}]},
+ 'chin-rong':{title:'Hàng trôi chợ nổi',desc:'Một xuồng hàng lật nghiêng, chủ xuồng nhờ vớt gạo.',choices:[{title:'Vớt hàng',hp:-10,gold:17},{title:'Mua gói thuốc',cost:6,hp:25}]}
+};
+function regionalEvent(r){
+ const id=r.nodes[0]?.regionId,cfg=VARIANT_ROAD_EVENTS[id],tag='land:'+id;
+ if(cfg&&!r.eventSeen.includes(tag)){r.eventSeen.push(tag);return {id:tag,art:3,...cfg,choices:cfg.choices.map(c=>({...c,desc:c.itemId?eventDesc({...c,kind:undefined})+' · Nhận '+itemDef(c.itemId).name:eventDesc(c)}))};}
+
+ const region=r.region<=4?r.region:((r.nodes[10]?.innerBoss??0)+2),pool=REGIONAL_EVENTS.filter(e=>e.region===region&&!r.eventSeen.includes(e.id));
+ if(!pool.length)return null;const e=pool[Math.floor(gameRandom()*pool.length)];r.eventSeen.push(e.id);
+ return {...e,choices:e.choices.map(c=>({...c,desc:c.foresight?'-'+c.cost+' đồng · Soi trước các địa điểm trong hồi':c.itemId?[c.cost?'−'+c.cost+' đồng':'',c.hp?(c.hp>0?'+':'')+c.hp+' HP':'','Nhận '+itemDef(c.itemId).name].filter(Boolean).join(' · '):eventDesc(c)}))};
+}
+const RARE_ROAD_EVENTS=[
+ {id:'rare_bronze',art:2,title:'Trống đồng dưới bãi bồi',desc:'Một chiếc trống đồng hiện ra sau khi nước rút. Dân làng xin được giữ lại nếu bạn giúp nâng nó lên.',choices:[{title:'Giúp nâng trống',hp:-14,gainRelic:true},{title:'Tặng tiền sửa trống',cost:8,exp:3},{title:'Rời đi',hp:8}]},
+ {id:'rare_forge',art:6,title:'Lò rèn bỏ quên',desc:'Than hồng còn âm ỉ. Một thanh sắt quý nằm sâu trong lò.',choices:[{title:'Dùng 16 đồng đổi trang bị',cost:16,kind:'item',pool:'epic'},{title:'Thu gom sắt vụn',gold:10}]},
+ {id:'rare_sen',art:0,title:'Sen trắng nở trái mùa',desc:'Một bông sen tỏa ánh sáng dịu hiếm thấy giữa dòng nước.',choices:[{title:'Đổi 10 đồng lấy báu vật',cost:10,gainRelic:true},{title:'Ngồi nghỉ bên hồ',hp:24}]},
+ {id:'rare_ferry',art:3,title:'Chuyến đò không người lái',desc:'Chiếc đò thấp thoáng một chiếc hộp gỗ, nhưng mạn thuyền phủ sương lạnh.',choices:[{title:'Lấy hộp, mang lời nguyền',gainRelic:true,curse:true},{title:'Vớt túi tiền bên mạn',gold:12},{title:'Không xuống đò',exp:1}]},
+ {id:'rare_song',art:5,title:'Khúc hát qua đèo',desc:'Người hát rong nhặt được một mảnh sách võ và muốn đổi lấy lộ phí.',choices:[{title:'Mua sách võ',cost:10,kind:'item',pool:'scroll'},{title:'Đổi một lời chỉ đường',exp:2}]},
+ {id:'rare_storm',art:4,title:'Cây đa sau sét đánh',desc:'Dưới gốc cây nứt đôi có một viên đá lấp lánh.',choices:[{title:'Nhặt đá giữa bùn',hp:-10,kind:'item',itemId:'amber_gem'},{title:'Giúp người quanh gốc đa',gold:8,exp:1}]}
+];
+function rareRoadEvent(r){
+ if(!Array.isArray(r.rareRoadSeen))r.rareRoadSeen=[];const seen=r.rareRoadSeen,pool=RARE_ROAD_EVENTS.filter(e=>!seen.includes(e.id));if(!pool.length)return null;
+ const e=pool[Math.floor(gameRandom()*pool.length)];seen.push(e.id);
+ return {...e,choices:e.choices.map(c=>({...c,desc:c.itemId?[eventDesc({...c,kind:undefined}),'Nhận '+itemDef(c.itemId).name].filter(Boolean).join(' · '):eventDesc(c)}))};
+}
+function rollEvent(){const r=current();if(r.npcFloor!==r.region||gameRandom()<.55){r.npcFloor=r.region;return friendlyEvent(r);}if(r.region>=2&&gameRandom()<.20){const rare=rareRoadEvent(r);if(rare)return rare;}if(gameRandom()<.65){const regional=regionalEvent(r);if(regional)return regional;}let pool=EVENTS.filter(e=>!r.eventSeen.includes(e[0]));if(!pool.length){r.eventSeen=[];pool=EVENTS;}const [art,title,desc,choices]=pool[Math.floor(gameRandom()*pool.length)];r.eventSeen.push(art);
  if(art===29)return {art,title:'Lời hẹn với Rùa Vàng',desc:'Rùa Vàng nổi lên giữa làn nước ngọc, đặt trước mặt bạn những đánh đổi định đoạt cả chuyến đi.',choices:[
  {title:'Nhận Gươm Thần Thuận Thiên',desc:'Nhận ngay Thần Binh (Lôi Đế Thần Kiếm) nhưng mất vĩnh viễn 25% máu tối đa trong chuyến.',swordPact:true},
  {title:'Hiến trang bị Hiếm đổi Bảo vật',desc:'Hiến 1 món từ bậc Hiếm trở lên trong túi để nhận 1 Bảo vật ngẫu nhiên (không chiếm ô).',sacrificeRare:true},
@@ -1498,12 +1828,16 @@ const gifts={
  mountain_stamp:['Ấn Núi Tản Viên','Món tạo khiên kề vũ khí được +4 khiên mỗi lần kích hoạt.'],
  lotus_pin:['Trâm Sen','Món hồi máu kề ngọc hồi thêm 5 máu mỗi lần kích hoạt.'],
  river_net:['Lưới Bến Sông','Món băng/thủy kề sách hoặc bùa giảm 1 thể lực tiêu hao, không thấp hơn 0.'],
- merchant_coin:['Đồng Tiền Bến Chợ','Sau mỗi trận thắng thực, thêm 3 đồng nếu có ngọc/đá quý kề bùa chủ động.']
+ merchant_coin:['Đồng Tiền Bến Chợ','Sau mỗi trận thắng thực, thêm 3 đồng nếu có ngọc/đá quý kề bùa chủ động.'],
+ woven_belt:['Đai Vải Đan','Món tạo khiên đặt cạnh sách võ giảm 1 thể lực tiêu hao (không dưới 0).'],
+ bamboo_quiver:['Ống Tên Tre','Món vũ khí kề ít nhất 2 món ngọc được thêm 20% xuyên giáp (tối đa 100%).'],
+ herb_pouch:['Túi Lá Thuốc','Món gieo độc đặt cạnh sách võ thêm 2 tầng độc mỗi lần dùng.'],
+ ferry_lantern:['Đèn Bến Nước','Món Băng/Thủy gây sát thương đặt cạnh trận đồ tăng 5 sát thương.']
 };
 const talents={
- sword:'Thánh Gióng · Vũ khí kề thuốc/vạc: +5 ST. Thắng trận có đồ ăn kề vũ khí tích Trưởng Thành (+2 Công, +10 Máu tối đa, tối đa 8 tầng).',
+ sword:'Thánh Gióng · Vũ khí kề thuốc/vạc: +5 ST. Mỗi 2 trận thắng tích 1 Trưởng thành; có thuốc/vạc kề vũ khí thì tích mỗi trận (+2 Công, +10 máu tối đa, tối đa 8).',
  fire:'Lạc Long Quân · Hỏa thuật kề ngọc/vạc tích +2 Long Lực. Đủ 4 Long Lực sẽ Hóa Long (+15 HP, +15 Khiên, +30% ST, đòn thường đốt lửa).',
- guard:'Sơn Tinh · Bắt đầu với 8 khiên. Giáp/khiên kề nhau: +4 khiên đầu trận & +2 phản đòn/cặp. Khi còn khiên, đòn thường cộng nửa số khiên (tối đa +16).',
+ guard:'Sơn Tinh · Bắt đầu với 10 khiên. Giáp/khiên kề nhau: +4 khiên đầu trận & +2 phản đòn/cặp. Khi còn khiên, đòn thường cộng nửa số khiên (tối đa +16).',
  alchemy:'Mẫu Liễu Hạnh · Bùa/sách kề món đánh: hồi 6 máu; kề món hồi/khiên: thêm 10 ST xuyên giáp. Hồi máu dư hóa tối đa 15 khiên.',
  ice:'Thủy Tinh · Món Thủy/Băng kề nhau giảm 10% hồi chiêu. Tích 3 sóng nổ Đại Hồng Thủy (18 ST xuyên giáp + Đóng băng 2s làm chậm địch).',
  talisman:'Chử Đồng Tử · Ngọc/đá quý kề đồ thường: điểm hóa (+35% hiệu lực) sau trận thắng. Mỗi 8 đồng tăng +1 sát thương cho bùa (tối đa +10).'
@@ -1511,7 +1845,7 @@ const talents={
 const RELIC_ART={
  drum:'trong_dong',bow:'no_go',bamboo:'feng_sword',shell:'turtle_shell',rice:'banh_chung',betel:'ruby_gem',lamp:'soul_lantern',
  thorn_cloak:'wood_armor',ember_core:'ruby_gem',blood_altar:'cursed_mirror',bastion_bell:'haste_bell',venom_fang:'venom_gem',wind_chain:'jade_flute',beast_flute:'jade_flute',titan_gauntlet:'shield_hammer',
- thuan_thien:'ancient_sword',village_basket:'banh_chung',fire_brazier:'bronze_cauldron',mountain_stamp:'earth_seal',lotus_pin:'lotus_mirror',river_net:'cold_pendant',merchant_coin:'low_stone'
+ thuan_thien:'ancient_sword',village_basket:'banh_chung',fire_brazier:'bronze_cauldron',mountain_stamp:'earth_seal',lotus_pin:'lotus_mirror',river_net:'cold_pendant',merchant_coin:'low_stone',woven_belt:'ao_to',bamboo_quiver:'no_go',herb_pouch:'qi_pill',ferry_lantern:'soul_lantern'
 };
 function relicArt(key){return `<img class="relic-art" src="${itemImage(RELIC_ART[key])}" alt="">`;}
 function relicBook(){
@@ -1639,6 +1973,10 @@ function tuneSkill(q,it,items,r){
  if(carries(r,'mountain_stamp')&&q.shield&&cats.has('sword'))bonus('shield',4,'Ấn Núi +4 khiên');
  if(carries(r,'lotus_pin')&&q.heal&&cats.has('jade'))bonus('heal',5,'Trâm Sen +5 máu');
  if(carries(r,'river_net')&&water(it)&&q.cost&&(cats.has('scroll')||cats.has('talisman')))bonus('cost',-1,'Lưới Bến Sông −1 thể lực');
+ if(carries(r,'woven_belt')&&q.shield&&q.cost&&cats.has('scroll'))bonus('cost',-1,'Đai Vải −1 thể lực');
+ if(carries(r,'bamboo_quiver')&&ownCat==='sword'&&q.damage&&near.filter(o=>itemDef(o.id).cat==='jade').length>=2)bonus('pierce',Math.min(.2,Math.max(0,1-(q.pierce||0))),'Ống Tên Tre +20% xuyên giáp');
+ if(carries(r,'herb_pouch')&&q.enemyPoison&&cats.has('scroll'))bonus('enemyPoison',2,'Túi Lá Thuốc +2 độc');
+ if(carries(r,'ferry_lantern')&&water(it)&&q.damage&&cats.has('formation'))bonus('damage',5,'Đèn Bến Nước +5 ST');
  return q;
 }
 function tactics(r){
@@ -1649,7 +1987,7 @@ function tactics(r){
  return `<div class="build-toolbar"><button type="button" class="small-action" data-relic-book>Bảo vật (${(r.gifts||[]).length})</button></div>`+(notes.size?'<div class="tactic"><b>Hiệu ứng đang hoạt động</b>'+[...notes].map(x=>'<small>✓ '+esc(x)+'</small>').join('')+'</div>':'');
 }
 function hazard(e){
- if(e.items||e.human||e.boss)return '';
+ if(e.items||e.human||e.boss||enemyPattern(e))return '';
  return {snake:'Mỗi 5 nhịp, bạn mất 2 thể lực nếu không có ngọc kề vũ khí.',wolf:'Mỗi 6 nhịp, địch đánh thêm 6 sát thương xuyên giáp nếu bạn không có khiên.',golem:'Mỗi 5 nhịp, địch hồi 8 máu nếu không bị cháy hoặc trúng độc.',bug:'Mỗi 5 nhịp, địch hồi 8 máu nếu không bị cháy hoặc trúng độc.'}[e.art]||'';
 }
 function guardPairCount(r){
@@ -1661,7 +1999,7 @@ function guardPairCount(r){
 }
 function openingShield(r){
  const empty=capacity(r)-r.items.reduce((n,i)=>n+shapeOf(i).length,0);
- return Math.min(45,6*metaLv('wall')+(carries(r,'rice')?Math.min(15,Math.max(0,empty)):0)+guardPairCount(r)*4+(r.sectId==='guard'?8:0));
+ return Math.min(45,6*metaLv('wall')+(carries(r,'rice')?Math.min(15,Math.max(0,empty)):0)+guardPairCount(r)*4+(r.sectId==='guard'?10:0));
 }
 
 function linkedSkill(it,items=current().items,ownerOverride=null,statsOverride=null){
@@ -1674,10 +2012,10 @@ function linkedSkill(it,items=current().items,ownerOverride=null,statsOverride=n
  if(q.damage&&ownerStats?.burst){q.damage=Math.round(q.damage*(1+ownerStats.burst/100));q.links.push(`Kích phát hành trang +${ownerStats.burst}%`);}
  if(q.heal&&ownerStats?.heal){q.heal+=ownerStats.heal;q.links.push(`Dưỡng dược hành trang +${ownerStats.heal}`);}
  if(sid==='sword'&&q.kind==='sword'&&q.damage){q.damage=Math.round(q.damage*1.15);q.links.push('Phù Đổng +15%');}
- if(sid==='fire'&&q.kind==='fire'){if(q.damage)q.damage=Math.round(q.damage*1.25);if(q.burn)q.burn++;}
+ if(sid==='fire'&&q.kind==='fire'){if(q.damage)q.damage=Math.round(q.damage*1.20);if(q.burn)q.burn++;}
  if(sid==='alchemy'&&q.heal)q.heal=Math.round(q.heal*1.3);
- if(sid==='guard'&&q.shield)q.shield=Math.round(q.shield*1.25);
- if(sid==='ice'&&q.kind==='ice'&&q.damage)q.damage=Math.round(q.damage*1.3);
+ if(sid==='guard'&&q.shield)q.shield=Math.round(q.shield*1.30);
+ if(sid==='ice'&&q.kind==='ice'&&q.damage)q.damage=Math.round(q.damage*1.25);
  if(sid==='talisman'&&d.cat==='talisman')q.cost=Math.max(0,q.cost-1);
  if(rank&&q.damage)q.damage+=rank;
  return owner===r&&it!==state.pending?tuneSkill(pocketSkill(q,it,r),it,items,r):owner?.ghost?tuneSkill(q,it,items,owner):q;
@@ -1686,16 +2024,16 @@ function skillDescription(it){if(reserveItems().includes(it))return 'Chưa kích
 function skillOrder(a,b,items){const type=Number(!!ACTIVE[a.id]?.damage)-Number(!!ACTIVE[b.id]?.damage);if(type)return type;const x=items.find(i=>i.uid===a.uid),y=items.find(i=>i.uid===b.uid);return (x?.y||0)-(y?.y||0)||(x?.x||0)-(y?.x||0)||String(a.uid).localeCompare(String(b.uid));}
 function initCombat(r){
  r.battleDamageToHero=0;r.battleDamageToEnemy=0;r.battleCrit=false;r.battleShake=false;r.heroFx=null;r.enemyFx=null;
- const s=stats(),bonusQi=metaLv('first_qi')*2,eMax=12+bonusQi,initEnemyShield=r.floorMod==='iron_bastion'?14+Math.max(0,r.region-2)*6:0;r.hp=Math.min(s.hpMax,r.hp);r.combat={version:1,t:0,energy:Math.min(eMax,3+Math.floor(s.qi/3)+bonusQi),energyMax:eMax,shield:openingShield(r),enemyShield:initEnemyShield,burn:0,poison:0,enemyPoison:0,stun:0,enemyStun:0,buff:0,bossPhase:1,last:[],skills:r.items.filter(i=>ACTIVE[i.id]).map(i=>({uid:i.uid,id:i.id,next:1+Math.floor(ACTIVE[i.id].cd/2),used:false,waiting:false})),nextEnemy:2,totals:{damage:0,healing:0,blocked:0,casts:0,taken:0,starvedTicks:0,basicDamage:0},byItem:{}};if(r.enemy.items){r.combat.rivalEnergy=Math.min(12,3+Math.floor((r.enemy.qi||0)/3));r.combat.rivalBurn=0;r.combat.rivalBuff=0;r.combat.rivalSkills=r.enemy.items.filter(i=>ACTIVE[i.id]).map(i=>({uid:i.uid,id:i.id,next:1+Math.floor(ACTIVE[i.id].cd/2),used:false}));}if(r.enemy.tactic==='than_giu_cua'){const best=r.items.filter(i=>ACTIVE[i.id]?.damage).sort((a,b)=>(ACTIVE[b.id].damage||0)-(ACTIVE[a.id].damage||0))[0];if(best){const bd=ACTIVE[best.id];r.combat.copiedSkill={id:best.id,name:itemDef(best.id).name,dmg:Math.max(r.enemy.atk,Math.round((bd.damage||12)*.75)),kind:bd.kind||'enemy',burn:bd.burn||0,stun:bd.stun||0};addLog('Thần Giữ Cửa sao chép '+r.combat.copiedSkill.name+' của bạn!','bad');}}if(r.enemy.tactic==='thuong_luong'){addLog('Thuồng Luồng dâng sóng ngầm: trang bị ở hàng dưới cùng bị chậm +30% hồi chiêu!','bad');}r.round=0;r.battleStarted=true;r.lastFused=[];addLog('Trang bị nhập trận.'+(bonusQi?' Tiên Thủ +'+bonusQi+' thể lực.':'')+(initEnemyShield?' Thiên Uy địch +'+initEnemyShield+' thuẫn!':''),'good');}
-function startAutoBattle(){if(state.battleTimer)clearTimeout(state.battleTimer);state.battleTimer=null;state.battlePaused=false;const r=current();if(!r||r.phase!=='battle'||!r.enemy)return;if(!r.combat||r.combat.version!==1||!r.battleStarted)initCombat(r);r.combat.totals=Object.assign({damage:0,healing:0,blocked:0,casts:0,taken:0},r.combat.totals||{});if(r.enemy.hp<=0||r.hp<=0){finishBattle(r.hp>0&&r.enemy.hp<=0);return;}r.combat.heroStun??=0;r.combat.burnOwner??=null;r.combat.fired??=[];r.combat.enemyActions??=Math.floor(r.combat.t/2);r.battleAction='idle';r.battleText='Thể lực lưu chuyển, trang bị vào trận…';render();save();scheduleBattle(combatTick,1000);}
+ const s=stats(),bonusQi=metaLv('first_qi')*2,eMax=12+bonusQi,initEnemyShield=r.floorMod==='iron_bastion'?14+Math.max(0,r.region-2)*6:0;r.hp=Math.min(s.hpMax,r.hp);r.combat={version:1,t:0,energy:Math.min(eMax,3+Math.floor(s.qi/3)+bonusQi),energyMax:eMax,shield:openingShield(r),enemyShield:initEnemyShield,burn:0,poison:0,enemyPoison:0,stun:0,enemyStun:0,buff:0,bossPhase:1,last:[],skills:r.items.filter(i=>ACTIVE[i.id]).map(i=>({uid:i.uid,id:i.id,next:1+Math.floor(ACTIVE[i.id].cd/2),used:false,waiting:false})),nextEnemy:2,enemyActions:0,rivalBurn:0,totals:{damage:0,healing:0,blocked:0,casts:0,taken:0,starvedTicks:0,basicDamage:0},byItem:{}};if(r.enemy.items){r.combat.rivalEnergy=Math.min(12,3+Math.floor((r.enemy.qi||0)/3));r.combat.rivalBurn=0;r.combat.rivalBuff=0;r.combat.rivalSkills=r.enemy.items.filter(i=>ACTIVE[i.id]).map(i=>({uid:i.uid,id:i.id,next:1+Math.floor(ACTIVE[i.id].cd/2),used:false}));}if(r.enemy.tactic==='than_giu_cua'){const best=r.items.filter(i=>ACTIVE[i.id]?.damage).sort((a,b)=>(ACTIVE[b.id].damage||0)-(ACTIVE[a.id].damage||0))[0];if(best){const bd=ACTIVE[best.id];r.combat.copiedSkill={id:best.id,name:itemDef(best.id).name,dmg:Math.max(r.enemy.atk,Math.round((bd.damage||12)*.75)),kind:bd.kind||'enemy',burn:bd.burn||0,stun:bd.stun||0};addLog('Thần Giữ Cửa sao chép '+r.combat.copiedSkill.name+' của bạn!','bad');}}if(r.enemy.tactic==='thuong_luong'){addLog('Thuồng Luồng dâng sóng ngầm: trang bị ở hàng dưới cùng bị chậm +30% hồi chiêu!','bad');}r.round=0;r.battleStarted=true;r.lastFused=[];addLog('Trang bị nhập trận.'+(bonusQi?' Tiên Thủ +'+bonusQi+' thể lực.':'')+(initEnemyShield?' Thiên Uy địch +'+initEnemyShield+' thuẫn!':''),'good');}
+function startAutoBattle(){if(state.battleTimer)clearTimeout(state.battleTimer);state.battleTimer=null;const r=current();if(!r||r.phase!=='battle'||!r.enemy)return;const resume=!!(r.combat&&r.combat.version===1&&r.battleStarted);state.battlePaused=resume&&r.battlePaused===true;if([1,2,4].includes(r.battleSpeed))state.battleSpeed=r.battleSpeed;else r.battleSpeed=state.battleSpeed||1;r.battlePaused=state.battlePaused;if(!resume)initCombat(r);r.combat.totals=Object.assign({damage:0,healing:0,blocked:0,casts:0,taken:0},r.combat.totals||{});if(r.enemy.hp<=0||r.hp<=0){finishBattle(r.hp>0&&r.enemy.hp<=0);return;}r.combat.heroStun??=0;r.combat.burnOwner??=null;r.combat.fired??=[];r.combat.enemyActions??=Math.floor(r.combat.t/2);r.battleAction='idle';r.battleText=state.battlePaused?'Đang tạm dừng':'Thể lực lưu chuyển, trang bị vào trận…';render();save();if(!state.battlePaused)scheduleBattle(combatTick,1000);}
 function applyInterrupt(c,target,duration){const key=target==='hero'?'heroStun':'enemyStun',lock=key+'Until';if(!duration||c.t<(c[lock]||0))return false;c[key]=Math.max(c[key]||0,duration);c[lock]=c.t+3;return true;}
-function combatTick(){const r=current();if(!r||r.phase!=='battle')return;const c=r.combat,e=r.enemy,s=stats();if(r.hp<=0||e.hp<=0){finishBattle(r.hp>0&&e.hp<=0);return;}c.feedback={block:0,enemyBlock:0,heal:0};c.t++;r.round=c.t;c.last=[];c.fired=[];c.rivalFired=[];const heroDisabled=(c.heroStun||0)>0;if(heroDisabled)c.heroStun--;r.battleDamageToEnemy=0;r.battleDamageToHero=0;r.battleCrit=false;r.battleShake=false;r.battleAction='idle';r.heroFx=null;r.enemyFx=null;let fx='qi';
- const emit=(name,kind,value=0)=>{c.last.push({name,kind,value});fx=kind;if(value<0)r.enemyFx=kind;else if(value>0&&!['heal','shield','qi'].includes(kind))r.heroFx=kind;};
- const harm=(raw,name,kind,pierce=0,critChance=0)=>{if(e.hp<=0)return 0;const fireWeak=(e.tactic==='moc_tinh'&&kind==='fire')?1.5:1;let d=Math.max(1,Math.round(raw*fireWeak*(e.tactic==='chan_tinh'&&c.exposedUntil>=c.t?1.2:1)-e.def*(1-pierce)));const crit=Math.random()<critChance;if(crit){d=Math.round(d*1.65);r.battleCrit=true;r.battleShake=true;}const block=Math.min(c.enemyShield,d);c.enemyShield-=block;c.feedback.enemyBlock+=block;if(block&&!c.enemyShield)c.feedback.enemyBreak=true;d=Math.min(e.hp,d-block);e.hp-=d;r.battleDamageToEnemy+=d;c.totals.damage+=d;emit(name+(crit?' · Chí mạng':''),kind,d);addLog(`${name}${crit?' (chí mạng)':''}: ${d} sát thương${block?' · đối thủ chặn '+block:''}.`,'good');return d;};
+function combatTick(){const r=current();if(!r||r.phase!=='battle')return;const c=r.combat,e=r.enemy,s=stats();if(r.hp<=0||e.hp<=0){finishBattle(r.hp>0&&e.hp<=0);return;}const actionsBefore=c.enemyActions||0;c.feedback={block:0,enemyBlock:0,heal:0};c.t++;r.round=c.t;c.last=[];c.fired=[];c.rivalFired=[];const heroDisabled=(c.heroStun||0)>0;if(heroDisabled)c.heroStun--;r.battleDamageToEnemy=0;r.battleDamageToHero=0;r.battleCrit=false;r.battleShake=false;r.battleAction='idle';r.heroFx=null;r.enemyFx=null;let fx='qi';
+ const emit=(name,kind,value=0,damage=false)=>{c.last.push({name,kind,value,damage});fx=kind;if(damage&&value<0)r.enemyFx=kind;else if(damage&&value>0)r.heroFx=kind;};
+ const harm=(raw,name,kind,pierce=0,critChance=0)=>{if(e.hp<=0)return 0;const fireWeak=(e.tactic==='moc_tinh'&&kind==='fire')?1.5:1;let d=Math.max(1,Math.round(raw*fireWeak*((e.tactic==='chan_tinh'&&c.exposedUntil>=c.t)||(enemyPattern(e)&&c.patternExposedUntil>=c.t)?1.2:1)-e.def*(1-pierce)));const crit=gameRandom()<critChance;if(crit){d=Math.round(d*1.65);r.battleCrit=true;r.battleShake=true;}const block=Math.min(c.enemyShield,d);c.enemyShield-=block;c.feedback.enemyBlock+=block;if(block&&!c.enemyShield)c.feedback.enemyBreak=true;d=Math.min(e.hp,d-block);e.hp-=d;r.battleDamageToEnemy+=d;c.totals.damage+=d;emit(name+(crit?' · Chí mạng':''),kind,d,true);addLog(`${name}${crit?' (chí mạng)':''}: ${d} sát thương${block?' · đối thủ chặn '+block:''}.`,'good');return d;};
  const extra=(n,name,kind)=>{if(e.hp<=0)return;const amount=harm(n,name,kind,1);const row=c.bonusLog??={};row[name]=(row[name]||0)+amount;};
  const heal=(amount,name)=>{let adj=r.floorMod==='blood_curse'?Math.max(1,Math.round(amount*.75)):amount;if(e.tactic==='quy_doi'&&adj>0&&e.hp>0){const stolen=Math.max(1,Math.floor(adj*.5));adj=Math.max(0,adj-stolen);const eh=Math.min(e.maxHp-e.hp,stolen);e.hp+=eh;addLog('Quỷ Đói cướp '+stolen+' hồi máu'+(eh?' (địch hồi +'+eh+' HP)':'')+'!','bad');}const h=Math.max(0,Math.min(s.hpMax-r.hp,adj));if(r.sectId==='alchemy'&&adj>h){const gain=Math.min(15,adj-h,45-c.shield);if(gain>0){c.shield+=gain;emit('Lộc Mẫu','shield',gain);addLog('Lộc Mẫu +'+gain+' khiên','good')}}
  r.hp+=h;c.feedback.heal+=h;c.totals.healing+=h;emit(name,'heal',h);if(h)addLog(`${name}: hồi ${h} máu${r.floorMod==='blood_curse'?' (áp chế -25%)':''}.`,'good');return h;};
- const hit=(raw,name,kind='enemy',pierce=0,critChance=0)=>{const modRaw=r.floorMod==='frenzy'?raw*1.15:raw,modCrit=critChance+(r.floorMod==='frenzy'?.10:0);let d=Math.max(1,Math.round(modRaw-s.def*(1-pierce)));if(modCrit&&Math.random()<modCrit){d=Math.round(d*1.65);name+=' · Chí mạng';c.feedback.enemyCrit=true;}const block=Math.min(c.shield,d);c.shield-=block;c.feedback.block+=block;if(block&&!c.shield)c.feedback.heroBreak=true;c.totals.blocked+=block;if(block&&carries(r,'shell')&&e.hp>0)extra(block,'Mai Rùa Vàng','shield');const gp=guardPairCount(r);if(block&&gp>0&&e.hp>0)extra(gp*2,'Thế Tản Viên phản công','shield');if((d>0||block>0)&&carries(r,'thorn_cloak')&&e.hp>0){c.rage=(c.rage||0)+1;extra(2+c.rage,'Áo Gai Phản Chấn','sword');}d=Math.min(r.hp,d-block);r.hp-=d;c.totals.taken=(c.totals.taken||0)+d;r.battleDamageToHero+=d;emit(name,kind,-d);addLog(`${name}: ${d} sát thương${block?' · khiên chặn '+block:''}.`,'bad');if(r.floorMod==='qi_drain'&&d>0&&Math.random()<.35&&c.energy>0){c.energy--;addLog('Đất thiêng hút sức: mất 1 thể lực.','bad');}if(r.hp<=0&&metaLv('immortal')>0&&!r.reviveUsed){r.reviveUsed=true;const rev=Math.max(1,Math.ceil(s.hpMax*.30));r.hp=rev;c.shield=Math.min(45,c.shield+10);emit('Thoát hiểm','heal',rev);addLog('Thoát hiểm kích hoạt! Chặn đòn chí tử, hồi '+rev+' HP và +10 khiên!','good');}};
+ const hit=(raw,name,kind='enemy',pierce=0,critChance=0)=>{const modRaw=r.floorMod==='frenzy'?raw*1.15:raw,modCrit=critChance+(r.floorMod==='frenzy'?.10:0);let d=Math.max(1,Math.round(modRaw-s.def*(1-pierce)));if(modCrit&&gameRandom()<modCrit){d=Math.round(d*1.65);name+=' · Chí mạng';c.feedback.enemyCrit=true;}const block=Math.min(c.shield,d);c.shield-=block;c.feedback.block+=block;if(block&&!c.shield)c.feedback.heroBreak=true;c.totals.blocked+=block;if(block&&carries(r,'shell')&&e.hp>0)extra(block,'Mai Rùa Vàng','shield');const gp=guardPairCount(r);if(block&&gp>0&&e.hp>0)extra(gp*2,'Thế Tản Viên phản công','shield');if((d>0||block>0)&&carries(r,'thorn_cloak')&&e.hp>0){c.rage=(c.rage||0)+1;extra(2+c.rage,'Áo Gai Phản Chấn','sword');}d=Math.min(r.hp,d-block);r.hp-=d;c.totals.taken=(c.totals.taken||0)+d;r.battleDamageToHero+=d;emit(name,kind,-d,true);addLog(`${name}: ${d} sát thương${block?' · khiên chặn '+block:''}.`,'bad');if(r.floorMod==='qi_drain'&&d>0&&gameRandom()<.35&&c.energy>0){c.energy--;addLog('Đất thiêng hút sức: mất 1 thể lực.','bad');}if(r.hp<=0&&metaLv('immortal')>0&&!r.reviveUsed){r.reviveUsed=true;const rev=Math.max(1,Math.ceil(s.hpMax*.30));r.hp=rev;c.shield=Math.min(45,c.shield+10);emit('Thoát hiểm','heal',rev);addLog('Thoát hiểm kích hoạt! Chặn đòn chí tử, hồi '+rev+' HP và +10 khiên!','good');}};
  if(hazard(e)){
  if(e.art==='snake'&&c.t%5===0&&!r.items.some(a=>itemDef(a.id).cat==='sword'&&r.items.some(b=>itemDef(b.id).cat==='jade'&&adjacent(a,b)))){c.energy=Math.max(0,c.energy-2);addLog('Nọc rắn rút thể lực','bad')}
  if(e.art==='wolf'&&c.t%6===0&&!c.shield)hit(6,'Vồ mồi','enemy',1);
@@ -1713,12 +2051,12 @@ function combatTick(){const r=current();if(!r||r.phase!=='battle')return;const c
  // Support items resolve first, then attacks. Each item has its own energy and cooldown.
  const skills=c.skills.slice().sort((a,b)=>skillOrder(a,b,r.items));
  const energyDemandRate=skills.reduce((sum,k)=>{if(k.used)return sum;const it=r.items.find(x=>x.uid===k.uid),q=it?linkedSkill(it,r.items,r,s):null;return sum+(q?(q.cost||0)/(q.cd||1):0);},0);const hasEnergyConsumers=energyDemandRate>(1+filledCount(r,2)/3+Math.floor(s.qi/12))*.85;
- for(const k of skills){if(heroDisabled||e.hp<=0||r.hp<=0)break;if(k.used)continue;if((k.disabledUntil||0)>c.t){k.hold='Bị mê hoặc '+(k.disabledUntil-c.t)+'s';continue;}if(c.t<k.next)continue;const it=r.items.find(x=>x.uid===k.uid);if(!it)continue;const q=linkedSkill(it,r.items,r,s);if(!q)continue;k.waiting=false;k.hold='';if(q.heal&&q.once&&r.hp>s.hpMax*.72){k.hold='Chờ mất máu';continue;}if(!skillUseful(q,r.hp,s.hpMax,c.energy,c.energyMax,c.shield,hasEnergyConsumers)){k.hold='Chờ cần dùng';continue;}const report=c.byItem[k.uid]||(c.byItem[k.uid]={id:k.id,casts:0,damage:0,heal:0,shield:0,energy:0,haste:0,starved:0});if(c.energy<q.cost){k.waiting=true;report.starved=(report.starved||0)+1;c.totals.starvedTicks=(c.totals.starvedTicks||0)+1;continue;}k.waiting=false;c.energy-=q.cost;let del=pocketDelay(k,q);if(e.tactic==='thuong_luong'){const maxRow=surgeRow(c,bagH());if(shapeOf(it).some(([,dy])=>it.y+dy===maxRow))del=Math.ceil(del*(c.bossPhase===2?1.45:1.3));}k.next=c.t+del;k.used=!!q.once;c.fired.push(k.uid);c.totals.casts++;report.casts++;
+ for(const k of skills){if(heroDisabled||e.hp<=0||r.hp<=0)break;if(k.used)continue;if((k.disabledUntil||0)>c.t){k.hold='Bị mê hoặc '+(k.disabledUntil-c.t)+'s';continue;}if(c.t<k.next)continue;const it=r.items.find(x=>x.uid===k.uid);if(!it)continue;const q=linkedSkill(it,r.items,r,s);if(!q)continue;k.waiting=false;k.hold='';if(q.heal&&q.once&&s.hpMax-r.hp<Math.min(Math.ceil(q.heal*.75),Math.ceil(s.hpMax*.28))&&r.hp>s.hpMax*.40){k.hold='Chờ mất máu';continue;}if(!skillUseful(q,r.hp,s.hpMax,c.energy,c.energyMax,c.shield,hasEnergyConsumers)){k.hold='Chờ cần dùng';continue;}const report=c.byItem[k.uid]||(c.byItem[k.uid]={id:k.id,casts:0,damage:0,heal:0,shield:0,energy:0,haste:0,starved:0});if(c.energy<q.cost){k.waiting=true;report.starved=(report.starved||0)+1;c.totals.starvedTicks=(c.totals.starvedTicks||0)+1;continue;}k.waiting=false;c.energy-=q.cost;let del=pocketDelay(k,q);if(e.tactic==='thuong_luong'){const maxRow=surgeRow(c,bagH());if(shapeOf(it).some(([,dy])=>it.y+dy===maxRow))del=Math.ceil(del*(c.bossPhase===2?1.45:1.3));}k.next=c.t+del;k.used=!!q.once;c.fired.push(k.uid);c.totals.casts++;report.casts++;
   if(q.energy){const gain=Math.min(q.energy,c.energyMax-c.energy);c.energy+=gain;report.energy=(report.energy||0)+gain;emit(q.label,'qi',gain);if(gain)addLog(`${q.label}: +${gain} thể lực.`,'good');}
   if(q.bloodPact){const sac=Math.min(r.hp-1,Math.ceil(s.hpMax*.10));if(sac>0){r.hp-=sac;c.totals.taken=(c.totals.taken||0)+sac;c.bloodBonus=(c.bloodBonus||0)+8;}const gain=Math.min(q.bloodPact,c.energyMax-c.energy);c.energy+=gain;report.energy=(report.energy||0)+gain;emit(q.label,'fire',gain);addLog(`${q.label}: hiến ${sac} HP, +${gain} thể lực & +8 ST kỹ năng suốt trận!`,'good');}
   if(q.haste){let boosted=0;for(const other of c.skills){if(other.uid===k.uid||other.used)continue;const oit=r.items.find(x=>x.uid===other.uid);if(oit&&adjacent(it,oit)){other.next=Math.max(c.t,other.next-q.haste);boosted++;}}report.haste=(report.haste||0)+boosted;emit(q.label,'qi',boosted);if(boosted)addLog(`${q.label}: thúc tốc ${boosted} trang bị cạnh bên (-${q.haste}s hồi chiêu).`,'good');}
   if(q.enemyPoison){c.enemyPoison=(c.enemyPoison||0)+q.enemyPoison;c.poisonCasts=(c.poisonCasts||0)+1;c.poisonOwner=k.uid;if(carries(r,'venom_fang')&&c.poisonCasts%3===0){const dbl=Math.min(30,c.enemyPoison);c.enemyPoison+=dbl;addLog('Nanh Độc Nhân Đôi: +'+dbl+' tầng độc (tổng '+c.enemyPoison+')!','good');}if(c.enemyPoison>=8&&['venom_gourd','mythic_alchemy_cauldron'].includes(it.id)&&e.hp>0){extra(c.enemyPoison,'Độc phát tức thì','poison');}emit(q.label,'poison',q.enemyPoison);addLog(`${q.label}: gieo +${q.enemyPoison} tầng độc (tổng ${c.enemyPoison}).`,'good');}
-  if(q.damage){const missPct=Math.max(0,(s.hpMax-r.hp)/Math.max(1,s.hpMax));const bloodMult=carries(r,'blood_altar')?1+Math.min(.45,Math.floor(missPct/.05)*.03):1;const dragonMult=c.dragonForm?1.3:1;const rawDmg=Math.round((q.damage+(q.shieldScale?Math.round(c.shield*q.shieldScale):0)+(c.buff>0?4:0)+(c.bloodBonus||0)+(c.rage||0)*2+(carries(r,'wind_chain')?(c.combo||0)*2:0))*bloodMult*dragonMult);if(carries(r,'wind_chain')){c.combo=(c.combo||0)+1;if(c.combo%4===0){const ready=c.skills.filter(sk=>sk.uid!==k.uid&&!sk.used);if(ready.length){const pick=ready[Math.floor(Math.random()*ready.length)];pick.next=Math.max(c.t,pick.next-1);addLog('Chuỗi Liên Kích: giảm 1s hồi chiêu '+itemDef(pick.id).name,'good');}}}const hadGuardShield=e.boss&&e.aspect==='guard'&&c.bossPhase===2&&c.enemyShield>0;const arrow=carries(r,'bow')&&!c.arrowUsed;if(arrow)c.arrowUsed=true;
+  if(q.damage){const missPct=Math.max(0,(s.hpMax-r.hp)/Math.max(1,s.hpMax));const bloodMult=carries(r,'blood_altar')?1+Math.min(.45,Math.floor(missPct/.05)*.03):1;const dragonMult=c.dragonForm?1.3:1;const rawDmg=Math.round((q.damage+(q.shieldScale?Math.round(c.shield*q.shieldScale):0)+(c.buff>0?4:0)+(c.bloodBonus||0)+(c.rage||0)*2+(carries(r,'wind_chain')?(c.combo||0)*2:0))*bloodMult*dragonMult);if(carries(r,'wind_chain')){c.combo=(c.combo||0)+1;if(c.combo%4===0){const ready=c.skills.filter(sk=>sk.uid!==k.uid&&!sk.used);if(ready.length){const pick=ready[Math.floor(gameRandom()*ready.length)];pick.next=Math.max(c.t,pick.next-1);addLog('Chuỗi Liên Kích: giảm 1s hồi chiêu '+itemDef(pick.id).name,'good');}}}const hadGuardShield=e.boss&&e.aspect==='guard'&&c.bossPhase===2&&c.enemyShield>0;const arrow=carries(r,'bow')&&!c.arrowUsed;if(arrow)c.arrowUsed=true;
  const d=harm(rawDmg*(arrow?2:1),arrow?'Nỏ thần · '+q.label:q.label,q.kind,q.pierce||0,s.crit);report.damage+=d;if(q.drain)report.heal+=heal(Math.ceil(d*q.drain),'Huyết ảnh hút sinh');if(hadGuardShield&&d>0&&r.hp>0){hit(3,'Hộ thể phản chấn','enemy',1);}if(r.floorMod==='thorns'&&d>0&&r.hp>0){const th=2+Math.min(4,Math.max(0,r.region-2));hit(th,'Kinh Cức phản chấn','poison',1);}}
   if(q.heal)report.heal+=heal(q.heal,q.label);
   if(q.shield){const add=Math.min(q.shield,45-c.shield);c.shield+=add;report.shield+=add;emit(q.label,'shield',add);addLog(`${q.label}: +${add} khiên.`,'good');if(carries(r,'bastion_bell')&&add>0&&e.hp>0)extra(Math.max(2,Math.round(add*.35)),'Chuông Trấn Thành','shield');}if(q.liefHeal)report.heal+=heal(q.liefHeal,'Bùa Liễu Hạnh');if(q.liefZap&&e.hp>0)extra(q.liefZap,'Bùa Liễu Hạnh','lightning');
@@ -1729,10 +2067,44 @@ function combatTick(){const r=current();if(!r||r.phase!=='battle')return;const c
  }
  if(c.buff>0)c.buff--;
  const enragePct=(r.ascension||0)>=5?.65:.5;if(e.hp>0&&e.boss&&!e.items&&c.bossPhase===1&&e.hp<=e.maxHp*enragePct){c.bossPhase=2;r.battleShake=true;const a=bossAspect({aspect:e.aspect});c.enemyShield=a.shield;c.nextEnemy=Math.min(c.nextEnemy,c.t+1);emit("Yêu vương · "+a.label,e.aspect==="lightning"?"lightning":e.aspect==="guard"?"shield":"fire");addLog('TRÙM NỔI GIẬN: '+a.desc+' '+(bossPhaseDetail(e)?.detail||''),'bad');}
- if(e.items)c.rivalEnergy=Math.min(12,c.rivalEnergy+1+Math.floor((e.qi||0)/12));if((c.enemyFreeze||0)>0){c.enemyFreeze--;if(!e.items)c.nextEnemy++;else for(const rk of (c.rivalSkills||[]))if(!rk.used)rk.next++;}if(e.hp>0&&r.hp>0&&c.enemyStun>0){c.enemyStun--;if(!e.items&&c.t>=c.nextEnemy)c.nextEnemy=c.t+1;emit('Đối thủ bị ngắt chiêu','ice');addLog('Đối thủ bị ngắt chiêu trong nhịp này.','good');}else if(e.hp>0&&r.hp>0&&e.items){rivalCombatTick(r,c,e,s,hit,emit);}else if(e.hp>0&&r.hp>0&&c.t>=c.nextEnemy){c.nextEnemy=c.t+2;enemyAction:{const n=++c.enemyActions;if(e.tactic==='thuong_luong'&&c.bossPhase===2&&n%3===0)addLog('Thuồng Luồng đổi dòng: sóng chuyển sang hàng '+(surgeRow(c,bagH())===0?'đầu':'đáy')+'.','bad');if(e.tactic==='chan_tinh'&&n%tidalInterval(c)===0){if(c.shield>0){r.battleShake=true;const broken=Math.ceil(c.shield*tidalBreak(c));addLog('Địch phá '+broken+' khiên!','bad');c.shield-=broken;}hit(e.atk*1.25,'Phá khiên','enemy',.15);c.exposedUntil=c.t+2;addLog('Ngư Tinh hở sườn 2 giây: nhận thêm 20% sát thương.','good');break enemyAction;}else if(e.tactic==='ho_tinh'&&n%3===0){const pool=c.skills.filter(sk=>!sk.used&&(sk.disabledUntil||0)<=c.t);if(pool.length){const pick=c.bossPhase===2?pool.slice().sort((a,b)=>(ACTIVE[b.id]?.damage||0)-(ACTIVE[a.id]?.damage||0))[0]:pool.slice().sort((a,b)=>a.next-b.next||String(a.uid).localeCompare(String(b.uid)))[0];pick.disabledUntil=c.t+2;addLog('Hồ Tinh Mê Hoặc: vô hiệu hóa '+itemDef(pick.id).name+' trong 2 giây!','bad');}hit(e.atk,'Hồ Tinh Mê Hoặc','fire');break enemyAction;}else if(e.tactic==='than_giu_cua'&&n%3===0&&c.copiedSkill){const cs=c.copiedSkill;hit(cs.dmg,'Kính Chiếu Yêu · '+cs.name,cs.kind);if(cs.burn)c.rivalBurn=Math.max(c.rivalBurn||0,Math.min(2,cs.burn));if(cs.stun)applyInterrupt(c,'hero',1);break enemyAction;}else if(e.boss&&r.region>=3&&n%4===0){const ready=c.skills.filter(k=>!k.used);if(ready.length){const pick=ready[Math.floor(Math.random()*ready.length)];pick.next=Math.max(pick.next,c.t)+2;addLog(e.name+' thi triển Phong Ấn: '+itemDef(pick.id).name+' chậm 2 giây!','bad');}}if(e.boss&&c.bossPhase===2&&n%2===0){if(e.aspect==='guard'){hit(e.atk*.95,'Hộ thể chấn kích','enemy');c.enemyShield=Math.min(38,c.enemyShield+5);}else if(e.aspect==='lightning'){hit(e.atk,'Lôi nha xuyên thủ','lightning',.22);applyInterrupt(c,'hero',1);}else if(e.aspect==='shatter'){const broken=Math.ceil(c.shield*.6);if(broken>0){c.shield-=broken;addLog('Phá giáp trọng trảm: đập tan '+broken+' khiên!','bad');}hit(e.atk*1.15,'Phá giáp trọng trảm','fire',.15);}else if(e.aspect==='drain'){const stolen=Math.min(2,c.energy);c.energy-=stolen;const recover=Math.min(e.maxHp-e.hp,Math.round(e.maxHp*.04));e.hp+=recover;hit(e.atk*.95,'Thôn linh hấp huyết','poison',.1);if(stolen||recover)addLog(`Thôn linh hấp huyết: hút ${stolen} thể lực, địch hồi ${recover} HP!`,'bad');}else{hit(e.atk*1.1,'Huyết hỏa cuồng kích','fire');c.poison=Math.max(c.poison,2);}}else if(e.human&&n%3===0){if(e.style==='sword'){hit(e.atk*1.35,'Kiếm khí trảm phong','sword',.18);}else if(e.style==='fire'){hit(e.atk*1.18,'Hỏa phù bạo liệt','fire',.12);c.rivalBurn=Math.max(c.rivalBurn,2);}else if(e.style==='ice'){hit(e.atk*1.08,'Hàn băng chỉ','ice',.12);applyInterrupt(c,'hero',1);}else if(e.style==='guard'){c.enemyShield=Math.min(35,c.enemyShield+8);hit(e.atk*1.08,'Huyền giáp chấn kích','enemy');addLog('Thổ phỉ dựng hộ thể: +8 khiên.','bad');}else{hit(e.atk*1.22,'Lôi phù xuyên tâm','lightning',.35);c.energy=Math.max(0,c.energy-1);}}else if(e.art==='snake'&&n%2===0){hit(e.atk,'Thanh lân độc nha','poison');c.poison=Math.max(c.poison,3);}else if((e.art==='bug'||e.art==='golem')&&n%3===0){c.enemyShield=Math.min(35,c.enemyShield+10);hit(e.atk*1.1,'Huyền giáp trọng kích','enemy');addLog('Yêu thú dựng giáp: +10 khiên.','bad');}else if(e.art==='cultist'&&n%3===0){hit(e.atk*1.25,'Tà pháp xuyên tâm','lightning',.65);c.energy=Math.max(0,c.energy-2);}else if(e.art==='wolf'&&n%3===0){hit(e.atk*1.45,'Lang nha liên kích','enemy');}else hit(e.atk,`${e.name} phản kích`);}}
+ if(e.lastStand&&BOSS_LAST_STAND[e.tactic]&&!c.lastStandUsed&&r.hp>0&&e.hp>0&&e.hp<=e.maxHp*.25){
+ c.lastStandUsed=true;const cfg=BOSS_LAST_STAND[e.tactic];
+ if(e.tactic==='ho_tinh'||e.tactic==='chan_tinh')c.enemyShield=Math.min(45,c.enemyShield+(e.tactic==='ho_tinh'?12:10));
+ if(e.tactic==='chan_tinh')c.shield-=Math.floor(c.shield*.25);
+ if(e.tactic==='moc_tinh'&&!c.burn&&!c.enemyPoison)e.hp=Math.min(e.maxHp,e.hp+Math.round(e.maxHp*.04));
+ if(e.tactic==='thuong_luong')c.energy=Math.max(0,c.energy-2);
+ if(['ho_tinh','thuong_luong'].includes(e.tactic))c.nextEnemy=Math.min(c.nextEnemy,c.t+1);
+ addLog(cfg.name+' · '+cfg.detail,'bad');
+ }
+ const beforeEnemyDamage=r.battleDamageToHero;
+ if(e.items)c.rivalEnergy=Math.min(12,c.rivalEnergy+1+Math.floor((e.qi||0)/12));if((c.enemyFreeze||0)>0){c.enemyFreeze--;if(!e.items)c.nextEnemy++;else for(const rk of (c.rivalSkills||[]))if(!rk.used)rk.next++;}if(e.hp>0&&r.hp>0&&c.enemyStun>0){c.enemyStun--;if(!e.items&&c.t>=c.nextEnemy)c.nextEnemy=c.t+1;emit('Đối thủ bị ngắt chiêu','ice');addLog('Đối thủ bị ngắt chiêu trong nhịp này.','good');}else if(e.hp>0&&r.hp>0&&e.items){rivalCombatTick(r,c,e,s,hit,emit);}else if(e.hp>0&&r.hp>0&&c.t>=c.nextEnemy){c.nextEnemy=c.t+2;enemyAction:{const n=c.enemyActions=(Number.isInteger(c.enemyActions)?c.enemyActions:0)+1;const move=enemyPatternStep(e,n);
+ if(move){
+  if(move.pressure&&((n-1)%enemyPattern(e).moves.length===0)&&move.pressure<=.24&&n<=2*enemyPattern(e).moves.length+1)addLog('Tinh anh dồn ép: công tăng '+Math.round(move.pressure*100)+'%.','bad');
+  const raw=e.atk*(move.mult+(move.guarded&&c.enemyShield>0?move.guarded:0))+(move.noShield&&!c.shield?move.noShield:0);
+  hit(raw,move.name,move.burn?'fire':move.poison?'poison':move.stun?'ice':'enemy',move.pierce||0);
+  if(e.hp>0&&r.hp>0){
+   if(move.shield){const gain=Math.min(move.shield,Math.max(0,35-c.enemyShield));c.enemyShield+=gain;if(gain)addLog('Địch dựng +'+gain+' khiên.','bad');}
+   if(move.poison)c.poison=Math.max(c.poison||0,move.poison);
+   if(move.burn)c.rivalBurn=Math.max(c.rivalBurn||0,move.burn);
+   if(move.drain){const ward=move.unlessJade&&r.items.some(a=>itemDef(a.id).cat==='sword'&&r.items.some(b=>itemDef(b.id).cat==='jade'&&adjacent(a,b)));const stolen=ward?0:Math.min(move.drain,c.energy);c.energy-=stolen;addLog(ward?'Ngọc cạnh vũ khí chặn nọc rút sức.':'Địch rút '+stolen+' thể lực.','bad');}
+   if(move.delay){const pick=patternDelayTarget(c,r,move.delay);if(pick){pick.next=Math.max(c.t,pick.next)+move.seconds;addLog(itemDef(pick.id).name+' chậm '+move.seconds+' giây!','bad');}}
+   if(move.stun)applyInterrupt(c,'hero',move.stun);
+   if(move.recover&&!c.burn&&!c.enemyPoison){const gain=Math.min(move.recover,e.maxHp-e.hp);e.hp+=gain;if(gain)addLog('Địch hồi '+gain+' HP.','bad');}
+   if(move.expose){c.patternExposedUntil=c.t+move.expose;addLog(e.name+' hở sườn '+move.expose+' giây.','good');}
+  }
+  break enemyAction;
+ }if(e.tactic==='thuong_luong'&&c.bossPhase===2&&n%3===0)addLog('Thuồng Luồng đổi dòng: sóng chuyển sang hàng '+(surgeRow(c,bagH())===0?'đầu':'đáy')+'.','bad');if(e.tactic==='chan_tinh'&&n%tidalInterval(c)===0){if(c.shield>0){r.battleShake=true;const broken=Math.ceil(c.shield*tidalBreak(c));addLog('Địch phá '+broken+' khiên!','bad');c.shield-=broken;}hit(e.atk*1.25,'Phá khiên','enemy',.15);c.exposedUntil=c.t+2;addLog(e.name+' hở sườn 2 giây: nhận thêm 20% sát thương.','good');break enemyAction;}else if(e.tactic==='ho_tinh'&&n%3===0){const pool=c.skills.filter(sk=>!sk.used&&(sk.disabledUntil||0)<=c.t);if(pool.length){const pick=c.bossPhase===2?pool.slice().sort((a,b)=>(ACTIVE[b.id]?.damage||0)-(ACTIVE[a.id]?.damage||0))[0]:pool.slice().sort((a,b)=>a.next-b.next||String(a.uid).localeCompare(String(b.uid)))[0];pick.disabledUntil=c.t+2;addLog('Hồ Tinh Mê Hoặc: vô hiệu hóa '+itemDef(pick.id).name+' trong 2 giây!','bad');}hit(e.atk,'Hồ Tinh Mê Hoặc','fire');break enemyAction;}else if(e.tactic==='than_giu_cua'&&n%3===0&&c.copiedSkill){const cs=c.copiedSkill;hit(cs.dmg,'Kính Chiếu Yêu · '+cs.name,cs.kind);if(cs.burn)c.rivalBurn=Math.max(c.rivalBurn||0,Math.min(2,cs.burn));if(cs.stun)applyInterrupt(c,'hero',1);break enemyAction;}else if(e.boss&&r.region>=3&&n%4===0){const ready=c.skills.filter(k=>!k.used);if(ready.length){const pick=ready[Math.floor(gameRandom()*ready.length)];pick.next=Math.max(pick.next,c.t)+2;addLog(e.name+' thi triển Phong Ấn: '+itemDef(pick.id).name+' chậm 2 giây!','bad');}}if(e.boss&&c.bossPhase===2&&n%2===0){if(e.aspect==='guard'){hit(e.atk*.95,'Hộ thể chấn kích','enemy');c.enemyShield=Math.min(38,c.enemyShield+5);}else if(e.aspect==='lightning'){hit(e.atk,'Lôi nha xuyên thủ','lightning',.22);applyInterrupt(c,'hero',1);}else if(e.aspect==='shatter'){const broken=Math.ceil(c.shield*.6);if(broken>0){c.shield-=broken;addLog('Phá giáp trọng trảm: đập tan '+broken+' khiên!','bad');}hit(e.atk*1.15,'Phá giáp trọng trảm','fire',.15);}else if(e.aspect==='drain'){const stolen=Math.min(2,c.energy);c.energy-=stolen;const recover=Math.min(e.maxHp-e.hp,Math.round(e.maxHp*.04));e.hp+=recover;hit(e.atk*.95,'Thôn linh hấp huyết','poison',.1);if(stolen||recover)addLog(`Thôn linh hấp huyết: hút ${stolen} thể lực, địch hồi ${recover} HP!`,'bad');}else{hit(e.atk*1.1,'Huyết hỏa cuồng kích','fire');c.poison=Math.max(c.poison,2);}}else if(e.human&&n%3===0){if(e.style==='sword'){hit(e.atk*1.35,'Kiếm khí trảm phong','sword',.18);}else if(e.style==='fire'){hit(e.atk*1.18,'Hỏa phù bạo liệt','fire',.12);c.rivalBurn=Math.max(c.rivalBurn,2);}else if(e.style==='ice'){hit(e.atk*1.08,'Hàn băng chỉ','ice',.12);applyInterrupt(c,'hero',1);}else if(e.style==='guard'){c.enemyShield=Math.min(35,c.enemyShield+8);hit(e.atk*1.08,'Huyền giáp chấn kích','enemy');addLog('Thổ phỉ dựng hộ thể: +8 khiên.','bad');}else{hit(e.atk*1.22,'Lôi phù xuyên tâm','lightning',.35);c.energy=Math.max(0,c.energy-1);}}else if(e.art==='snake'&&n%2===0){hit(e.atk,'Thanh lân độc nha','poison');c.poison=Math.max(c.poison,3);}else if((e.art==='bug'||e.art==='golem')&&n%3===0){c.enemyShield=Math.min(35,c.enemyShield+10);hit(e.atk*1.1,'Huyền giáp trọng kích','enemy');addLog('Yêu thú dựng giáp: +10 khiên.','bad');}else if(e.art==='cultist'&&n%3===0){hit(e.atk*1.25,'Tà pháp xuyên tâm','lightning',.65);c.energy=Math.max(0,c.energy-2);}else if(e.art==='wolf'&&n%3===0){hit(e.atk*1.45,'Lang nha liên kích','enemy');}else hit(e.atk,`${e.name} phản kích`);}}
+ if(e.affix&&ENEMY_AFFIXES[e.affix]&&e.hp>0&&r.hp>0&&c.enemyActions>actionsBefore&&c.enemyActions>0&&c.enemyActions%3===0&&c.lastAffixAction!==c.enemyActions){
+ c.lastAffixAction=c.enemyActions;
+ // Once per three landed enemy actions, not once per tick.
+ if(e.affix==='plated'&&!c.burn){const gain=Math.min(8,Math.max(0,45-c.enemyShield));c.enemyShield+=gain;if(gain)addLog('Da đá: +'+gain+' khiên.','bad');}
+ if(e.affix==='venom'&&r.battleDamageToHero>beforeEnemyDamage){c.poison=Math.max(c.poison||0,2);addLog('Nọc độc: 2 tầng độc.','bad');}
+ if(e.affix==='swift'){c.nextEnemy=Math.max(c.t+1,c.nextEnemy-1);addLog('Nhanh nhẹn: đòn sau tới sớm 1 giây.','bad');}
+ if(e.affix==='thirst'&&r.battleDamageToHero>beforeEnemyDamage){c.energy=Math.max(0,c.energy-1);addLog('Hút sức: mất 1 thể lực.','bad');}
+ }
  if(heroDisabled)addLog('Bạn bị ngắt chiêu trong nhịp này.','bad');if(r.battleDamageToHero>0)r.battleAction='enemy-attack';else if(r.battleDamageToEnemy>0)r.battleAction='hero-attack';
  if(r.battleCrit||r.battleDamageToEnemy>=22||r.battleDamageToHero>=18)r.battleShake=true;
- r.battleFx=fx;paintBagFired(r);if(r.battleCrit)playCue('crit');else if(c.fired.length)playCue(r.heroFx||fx||'cast');else if(r.battleDamageToHero)playCue('hit');r.battleText=c.last.length?c.last.slice(-2).map(x=>x.name).join(' · '):'Thể lực đang tích tụ…';renderStats();renderActivity();save();if(e.hp<=0||r.hp<=0){scheduleBattle(()=>finishBattle(r.hp>0&&e.hp<=0),850);return;}if(c.t>=180){r.hp=0;addLog('Trận chiến kéo dài quá 180 giây, bạn đã kiệt sức.','bad');save();scheduleBattle(()=>finishBattle(false),650);return;}scheduleBattle(combatTick,1000);
+ r.battleFx=fx;paintBagFired(r);const cue=battleImpactCue(r,c,fx);if(cue)playCue(cue);r.battleText=c.last.length?c.last.slice(-2).map(x=>x.name).join(' · '):'Thể lực đang tích tụ…';renderStats();renderActivity();save();if(e.hp<=0||r.hp<=0){scheduleBattle(()=>finishBattle(r.hp>0&&e.hp<=0),850);return;}if(c.t>=180){r.hp=0;addLog('Trận chiến kéo dài quá 180 giây, bạn đã kiệt sức.','bad');save();scheduleBattle(()=>finishBattle(false),650);return;}scheduleBattle(combatTick,1000);
 }
 function skillUseful(q,hp,maxHp,energy,energyMax,shield,hasEnergyConsumers=true){return !!(q.damage||q.buff||q.haste||q.enemyPoison||q.bloodPact||(q.heal&&hp<maxHp)||(q.energy&&hasEnergyConsumers&&energy<energyMax-1)||(q.shield&&shield<=45-Math.min(3,q.shield)));}
 function rivalCombatTick(r,c,e,s,hit,emit){if(r.hp<=0)return;const rivalBuild=buildStats(e.items,0,0,sectFor(e.sect||e.kind).id),rivalSkills=c.rivalSkills.slice().sort((a,b)=>skillOrder(a,b,e.items)),rivalDemandRate=rivalSkills.reduce((sum,k)=>{if(k.used)return sum;const it=e.items.find(x=>x.uid===k.uid),q=it?linkedSkill(it,e.items,e,rivalBuild):null;return sum+(q?(q.cost||0)/(q.cd||1):0);},0),hasEnergyConsumers=rivalDemandRate>(1+Math.floor((e.qi||0)/12))*.85;if(c.t%2===1)hit(Math.max(5,e.atk*.78),e.name+' · đòn cơ bản','enemy',0,e.crit||0);for(const k of rivalSkills){if(r.hp<=0)break;if(k.used||c.t<k.next)continue;const it=e.items.find(i=>i.uid===k.uid);if(!it)continue;const q=linkedSkill(it,e.items,e,rivalBuild);if(!q)continue;if(q.heal&&q.once&&e.hp>e.maxHp*.72)continue;if(c.rivalEnergy<q.cost||!skillUseful(q,e.hp,e.maxHp,c.rivalEnergy,12,c.enemyShield,hasEnergyConsumers))continue;c.rivalEnergy-=q.cost;k.next=c.t+q.cd;k.used=!!q.once;(c.rivalFired??=[]).push(k.uid);if(q.energy)c.rivalEnergy=Math.min(12,c.rivalEnergy+q.energy);if(q.damage){const raw=q.damage+(c.rivalBuff>0?4:0);const before=r.hp;hit(raw,e.name+' · '+q.label,q.kind,q.pierce||0,e.crit||0);if(q.drain)e.hp=Math.min(e.maxHp,e.hp+Math.ceil((before-r.hp)*q.drain));}if(q.heal){const h=Math.min(e.maxHp-e.hp,q.heal);e.hp+=h;if(h)addLog(e.name+' hồi '+h+' máu.','bad');}if(q.shield){const gain=Math.min(45-c.enemyShield,q.shield);c.enemyShield+=gain;if(gain)addLog(e.name+' tạo '+gain+' khiên.','bad');}if(q.burn)c.rivalBurn=Math.max(c.rivalBurn,q.burn);if(q.stun)applyInterrupt(c,'hero',q.stun);if(q.buff)c.rivalBuff=q.buff;}if(c.rivalBuff>0)c.rivalBuff--;}
@@ -1794,22 +2166,22 @@ function combatSummary(r){
  const basicRow=(c.totals.basicDamage||0)>0?barRow(`<span class="dps-basic-ico">⚔</span>`,'Đòn đánh cơ bản','Theo chỉ số Công & Bạo',`${c.totals.basicDamage} ST (${(c.totals.basicDamage/dur).toFixed(1)}/s)`,c.totals.basicDamage,'basic',0):'';
  return `<div class="battle-summary"><div class="summary-top"><b>Chiến báo trang bị · ${c.t}s (${dps} ST/s)</b>${qiDiag}</div>${Object.entries(c.bonusLog||{}).map(([name,d])=>`<small>◆ ${esc(name)} · ${d} sát thương</small>`).join("")}<div class="summary-metrics"><span>Gây ra <b>${c.totals.damage}</b></span><span>Nhận vào <b>${c.totals.taken||0}</b></span><span>Hồi phục <b>${c.totals.healing}</b></span><span>Đã chặn <b>${c.totals.blocked}</b></span></div><p class="fight-verdict">${r.hp<=0?"Thất bại: máu cạn. ":r.enemy?.hp<=0?"Chiến thắng: hạ đối thủ, còn "+Math.ceil(r.hp)+" máu.":"Tổng kết các trang bị đã kích hoạt."} ${rows[0]?"Chủ lực: "+esc(itemDef(rows[0].id).name)+".":""}</p><div class="dps-list">${itemRows}${basicRow}</div></div>`;
 }
-function toggleBattleSpeed(){state.battleSpeed=state.battleSpeed===1?2:state.battleSpeed===2?4:1;const b=$('battle-speed-btn');if(b)b.textContent=`×${state.battleSpeed}`;toast(`Tốc độ giao chiến ×${state.battleSpeed}`);}
-function toggleBattlePause(){const r=current();if(!r||r.phase!=='battle')return;state.battlePaused=!state.battlePaused;if(state.battlePaused){if(state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}toast('⏸ Đã tạm dừng (nhấn Space để tiếp tục)');}else{toast('▶ Tiếp tục chiến đấu');scheduleBattle(combatTick,320);}const pb=$('battle-pause-btn');if(pb){pb.textContent=state.battlePaused?'▶':'⏸';pb.classList.toggle('is-paused',state.battlePaused);}}
+function toggleBattleSpeed(){state.battleSpeed=state.battleSpeed===1?2:state.battleSpeed===2?4:1;if(current()){current().battleSpeed=state.battleSpeed;save();}const b=$('battle-speed-btn');if(b)b.textContent=`×${state.battleSpeed}`;toast(`Tốc độ giao chiến ×${state.battleSpeed}`);}
+function toggleBattlePause(){const r=current();if(!r||r.phase!=='battle')return;if(r.hp<=0||r.enemy?.hp<=0)return;state.battlePaused=!state.battlePaused;r.battlePaused=state.battlePaused;save();if(state.battlePaused){if(state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}toast('⏸ Đã tạm dừng (nhấn Space để tiếp tục)');}else{toast('▶ Tiếp tục chiến đấu');scheduleBattle(combatTick,320);}const pb=$('battle-pause-btn');if(pb){pb.textContent=state.battlePaused?'▶':'⏸';pb.classList.toggle('is-paused',state.battlePaused);}}
 function applyPostBattleHeroTraits(r){
  const tradeReady=r.items.some(a=>itemDef(a.id).cat==='talisman'&&ACTIVE[a.id]&&r.items.some(b=>b.uid!==a.uid&&['jade','stone'].includes(itemDef(b.id).cat)&&adjacent(a,b)));
  if(tradeReady){const gain=carries(r,'merchant_coin')?3:0;if(gain){r.gold+=gain;r.report.loot+=gain;ledger('Lộc bến chợ +'+gain+' đồng từ liên kết bùa và ngọc/đá.','good');}}
 
  if(r.sectId==='sword'&&(r.giongGrowth||0)<8){
   const fed=r.items.some(a=>itemDef(a.id).cat==='sword'&&r.items.some(b=>['pill','cauldron'].includes(itemDef(b.id).cat)&&adjacent(a,b)));
-  if(fed){r.giongGrowth=(r.giongGrowth||0)+1;r.hp=Math.min(stats().hpMax,r.hp+10);ledger('Thánh Gióng trưởng thành tầng '+r.giongGrowth+'/8 (+2 Công, +10 Máu tối đa)!','good');}
+  r.giongProgress=(r.giongProgress||0)+(fed?2:1);if(r.giongProgress>=2){r.giongProgress-=2;r.giongGrowth=(r.giongGrowth||0)+1;r.hp=Math.min(stats().hpMax,r.hp+10);ledger('Thánh Gióng trưởng thành '+r.giongGrowth+'/8 (+2 Công, +10 Máu tối đa)!','good');}
  }
  if(r.sectId==='talisman'){
   const target=r.items.find(a=>itemDef(a.id).rarity==='common'&&!a.blessed&&ACTIVE[a.id]&&r.items.some(b=>['jade','stone'].includes(itemDef(b.id).cat)&&adjacent(a,b)));
   if(target){target.blessed=true;ledger('Chử Đồng Tử điểm hóa '+itemDef(target.id).name+' thành Báu vật (+35% hiệu lực)!','good');}
  }
 }
-function finishBattle(won){if(current()?.phase!=='battle')return;if(state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}state.battlePaused=false;const r=initJourney(current());
+function finishBattle(won){if(current()?.phase!=='battle')return;if(state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}state.battlePaused=false;const r=initJourney(current());r.battlePaused=false;
  if(r.enemy?.ghost){
   const gName=r.enemy.name,summaryHtml=combatSummary(r),ret=r.ghostReturn;
   if(won){state.meta.ghostWins=(state.meta.ghostWins||0)+1;playCue('victory');ledger('🏆 Đánh bại '+gName+' trong trận Đấu thử!','good');}
@@ -1823,9 +2195,9 @@ function finishBattle(won){if(current()?.phase!=='battle')return;if(state.battle
  }
  const n=nodeById(r.activeNode);const report=r.report,t=r.combat?.totals||{};report.battles++;report.damage+=t.damage||0;report.taken+=t.taken||0;report.healing+=t.healing||0;if(won){report.wins++;state.meta.battlesWon=(state.meta.battlesWon||0)+1;
  if(r.enemy.rivalId===undefined&&n?.type==='elite')unlockHero('ice','Thắng trận tinh anh');if(r.enemy.rivalId===undefined&&n?.type==='boss'&&r.region===1)unlockHero('fire','Vượt trùm Hồi I');
- const bonus=2*metaLv('hunt');if(bonus){r.gold+=bonus;report.loot+=bonus;ledger('Săn thưởng +'+bonus+' đồng','good');}if(r.enemy.rivalId!==undefined)report.duels++;cultivate(2+metaLv('field'));}if(won&&r.enemy.rivalId!==undefined){state.meta.rivalKills=(state.meta.rivalKills||0)+1;const a=r.rivals.find(x=>x.id===r.enemy.rivalId);a.alive=false;a.hp=0;a.last='Bị người chơi đánh bại';rivalLog('Ngươi đánh bại '+a.name+' tại '+n.label+'.');const loot=pocketWinnings(r,Math.floor(a.gold/2)+5);r.gold+=loot;r.report.loot+=loot;ledger('Thu '+loot+' đồng từ '+a.name+'.','good');autoFuseAfterBattle(r);applyPostBattleHeroTraits(r);r.phase='reward';r.rewardResume=true;r.rewardOptions=[...new Set(a.items.map(i=>i.id))].sort(()=>Math.random()-.5).slice(0,3);save();render();return;}if(!won&&r.enemy.rivalId!==undefined){const a=r.rivals.find(x=>x.id===r.enemy.rivalId);if(a)a.hp=Math.max(1,r.enemy.hp);}if(won){const loot=pocketWinnings(r,8+stageOf(n)*3+(n.type==='elite'?12:0)+(n.type==='boss'?20:0));r.gold+=loot;r.report.loot+=loot;ledger(`${r.enemy.name} bị đánh bại. Thu được ${loot} đồng.`,'good');autoFuseAfterBattle(r);applyPostBattleHeroTraits(r);if(n.type==='boss'){n.completed=true;r.completed.push(n.id);r.phase='victory';const firstClear=r.region>=(state.meta.maxFloor||1)?15:0;const campaignBonus=r.region===4?40:0;const ascReward=1+(r.ascension||0)*.1+(r.ascension>=10?.9:0);const earned=Math.round(((12+(r.region-1)*10)*difficulty(r).reward+firstClear+campaignBonus)*daoGainMult()*ascReward);if(r.region===4){state.meta.maxAscension=Math.min(10,Math.max(state.meta.maxAscension||0,(r.ascension||0)+1));}r.lastEarned=earned;r.firstClearBonus=firstClear;r.campaignClear=(r.region===4);state.meta.dao+=earned;state.meta.best=Math.max(state.meta.best,(r.region-1)*5+r.completed.length-1);playCue('victory');ledger((r.region===4?'🏆 BỐN DẤU THIÊNG HỘI TỤ (4 Vùng đất)! ':'Đã vượt ải Hồi '+r.region+(r.region<=4?'/4':'')+' · ')+'+'+earned+' Điểm tài'+(campaignBonus?' (gồm +40 thưởng Phá đảo)':'')+'.','good');endRecord(true,earned);}else{r.phase='reward';r.eliteRelicDrop=(n.type==='elite');r.eliteRelicClaimed=false;r.rewardOptions=rollRewards();if((r.potions||[]).length<3&&(n.type==='elite'||Math.random()<.45)){const gp=grantPotion(r);if(gp)ledger('Nhặt được Thuốc '+gp.icon+' '+gp.name+'!','good');}}}else{r.phase='defeat';const baseDao=(r.region-1)*10+Math.floor(r.completed.length*1.5);const earned=Math.max(2,Math.round(baseDao*difficulty(r).reward*daoGainMult()));r.lastEarned=earned;state.meta.dao+=earned;state.meta.best=Math.max(state.meta.best,(r.region-1)*5+r.completed.length-1);endRecord(false,earned);playCue('defeat');ledger(`Dừng bước tại Hồi ${r.region}. +${earned} Điểm tài mang về Sân võ.`,'bad');}save();render();}
+ const bonus=2*metaLv('hunt');if(bonus){r.gold+=bonus;report.loot+=bonus;ledger('Săn thưởng +'+bonus+' đồng','good');}if(r.enemy.rivalId!==undefined)report.duels++;cultivate(2+metaLv('field'));}if(won&&r.enemy.rivalId!==undefined){state.meta.rivalKills=(state.meta.rivalKills||0)+1;const a=r.rivals.find(x=>x.id===r.enemy.rivalId);a.alive=false;a.hp=0;a.last='Bị người chơi đánh bại';rivalLog('Ngươi đánh bại '+a.name+' tại '+n.label+'.');const loot=pocketWinnings(r,Math.floor(a.gold/2)+5);r.gold+=loot;r.report.loot+=loot;ledger('Thu '+loot+' đồng từ '+a.name+'.','good');autoFuseAfterBattle(r);applyPostBattleHeroTraits(r);r.phase='reward';r.rewardResume=true;r.rewardOptions=[...new Set(a.items.map(i=>i.id))].sort(()=>gameRandom()-.5).slice(0,3);save();render();return;}if(!won&&r.enemy.rivalId!==undefined){const a=r.rivals.find(x=>x.id===r.enemy.rivalId);if(a)a.hp=Math.max(1,r.enemy.hp);}if(won){const loot=pocketWinnings(r,8+stageOf(n)*3+(n.type==='elite'?12:0)+(n.type==='boss'?20:0)+(r.enemy.affix?4:0)+(n.hiddenBoss?25:0));r.gold+=loot;r.report.loot+=loot;ledger(`${r.enemy.name} bị đánh bại. Thu được ${loot} đồng.`,'good');autoFuseAfterBattle(r);applyPostBattleHeroTraits(r);if(n.type==='boss'){npcTaskCompleteNode(r,n);n.completed=true;r.completed.push(n.id);r.phase='victory';const firstClear=r.region>=(state.meta.maxFloor||1)?15:0;const campaignBonus=r.region===4?40:0;const ascReward=1+(r.ascension||0)*.1+(r.ascension>=10?.9:0);const earned=Math.round(((12+(r.region-1)*10)*difficulty(r).reward+firstClear+campaignBonus)*daoGainMult()*ascReward);if(r.region===4){state.meta.maxAscension=Math.min(10,Math.max(state.meta.maxAscension||0,(r.ascension||0)+1));}r.lastEarned=earned;r.firstClearBonus=firstClear;r.campaignClear=(r.region===4);state.meta.dao+=earned;state.meta.best=Math.max(state.meta.best,(r.region-1)*5+r.completed.length-1);playCue('victory');ledger((r.region===4?'🏆 BỐN DẤU THIÊNG HỘI TỤ (4 Vùng đất)! ':'Đã vượt ải Hồi '+r.region+(r.region<=4?'/4':'')+' · ')+'+'+earned+' Điểm tài'+(campaignBonus?' (gồm +40 thưởng Phá đảo)':'')+'.','good');endRecord(true,earned);}else{r.phase='reward';r.eliteRelicDrop=(n.type==='elite');r.eliteRelicClaimed=false;r.rewardOptions=rollRewards();if((r.potions||[]).length<3&&(n.type==='elite'||gameRandom()<.45)){const gp=grantPotion(r);if(gp)ledger('Nhặt được Thuốc '+gp.icon+' '+gp.name+'!','good');}}}else{r.phase='defeat';const baseDao=(r.region-1)*10+Math.floor(r.completed.length*1.5);const earned=Math.max(2,Math.round(baseDao*difficulty(r).reward*daoGainMult()));r.lastEarned=earned;state.meta.dao+=earned;state.meta.best=Math.max(state.meta.best,(r.region-1)*5+r.completed.length-1);endRecord(false,earned);playCue('defeat');ledger(`Dừng bước tại Hồi ${r.region}. +${earned} Điểm tài mang về Sân võ.`,'bad');}save();render();}
 function resolveReward(){const r=current();if(!['reward','treasure','event'].includes(r.phase)||state.pending||requireEliteRelic(r))return;if(r.rewardResume){r.rewardResume=false;r.rewardOptions=[];const n=nodeById(r.activeNode);if(n.type==='boss'){r.phase='finalboss';}else continueLocation(n);save();render();return;}completeNode();}
-function completeNode(){const r=current(),n=nodeById(r.activeNode);if(!n||n.completed||state.pending||!['reward','treasure','event','rest','merchant','claimed'].includes(r.phase))return;if(!n.completed){n.completed=true;r.completed.push(n.id);cultivate(3);}r.activeNode=null;r.selectedNode=null;r.phase='map';r.pocketShop=null;r.shopPotion=null;r.rewardResume=false;r.blessingPending=false;r.eliteRelicDrop=false;r.eliteRelicClaimed=false;r.event=null;r.rewardOptions=[];r.shop=[];state.pending=null;state.pendingSource=null;state.selected=null;save();render();toast('Địa điểm đã thám hiểm xong. Chọn lối đi kế tiếp.');}
+function completeNode(){const r=current(),n=nodeById(r.activeNode);if(!n||n.completed||state.pending||!['reward','treasure','event','rest','merchant','claimed'].includes(r.phase))return;if(!n.completed){npcTaskCompleteNode(r,n);n.completed=true;r.completed.push(n.id);cultivate(3);}r.activeNode=null;r.selectedNode=null;r.phase='map';r.pocketShop=null;r.shopPotion=null;r.rewardResume=false;r.blessingPending=false;r.eliteRelicDrop=false;r.eliteRelicClaimed=false;r.event=null;r.rewardOptions=[];r.shop=[];state.pending=null;state.pendingSource=null;state.selected=null;save();render();toast('Địa điểm đã thám hiểm xong. Chọn lối đi kế tiếp.');}
 function pickReward(id){if(current().phase!=='reward'||!current().rewardOptions.includes(id)||requireEliteRelic(current()))return;if(state.pending){if(state.pendingSource?.type!=='reward'){toast('Đang có vật phẩm chờ đặt.');return;}if(state.pending.id===id){state.pending=null;state.pendingSource=null;save();render();toast('Đã bỏ chọn '+itemDef(id).name+'.');return;}}state.pending=makeItem(id);state.pendingSource={type:'reward'};state.selected=null;save();render();toast('Đang cầm '+itemDef(id).name+'. Bấm ô trống để đặt hoặc chọn món khác.');}
 function pickTreasure(id){if(current().phase!=='treasure'||!current().rewardOptions.includes(id))return;if(state.pending){if(state.pendingSource?.type!=='treasure'){toast('Đang có vật phẩm chờ đặt.');return;}if(state.pending.id===id){state.pending=null;state.pendingSource=null;save();render();toast('Đã bỏ chọn '+itemDef(id).name+'.');return;}}state.pending=makeItem(id);state.pendingSource={type:'treasure'};state.selected=null;save();render();toast('Đang cầm '+itemDef(id).name+'. Bấm ô trống để đặt hoặc chọn món khác.');}
 const RESERVE_LIMIT=48;
@@ -1876,7 +2248,7 @@ function buyShop(index){if(current().phase!=='merchant'||!Number.isInteger(index
 const CURSE_IDS=['curse_tam_ma','curse_da_am','curse_bua_troi'];
 function cursesInBag(r=current()){return (r?.items||[]).filter(i=>itemDef(i.id)?.curse);}
 function addCurseToBag(r=current(),curseId=null){
- const id=curseId||CURSE_IDS[Math.floor(Math.random()*CURSE_IDS.length)];
+ const id=curseId||CURSE_IDS[Math.floor(gameRandom()*CURSE_IDS.length)];
  const c=makeItem(id),d=itemDef(id);
  const pos=firstFit(c,r.items,c.uid);
  if(pos){c.x=pos.x;c.y=pos.y;r.items.push(c);r.hp=Math.max(1,Math.min(r.hp,stats().hpMax));playCue('curse');ledger('⚠ Dính Vật Nguyền '+d.name+' vào túi hành trang!','bad');return {placed:true,id,name:d.name};}
@@ -1902,7 +2274,7 @@ function doShopReforge(uid){
  const old=r.items[idx],oldDef=itemDef(old.id);
  const pool=ITEMS.filter(x=>x.id!==old.id&&x.rarity===oldDef.rarity&&!['stone','curse'].includes(x.cat)&&(!x.sectOnly||x.sectOnly===r.sectId));
  if(!pool.length){toast('Không tìm thấy món cùng bậc khác để đúc.');return;}
- const newDef=pool[Math.floor(Math.random()*pool.length)];
+ const newDef=pool[Math.floor(gameRandom()*pool.length)];
  r.gold-=cost;r.report.spent+=cost;r.shopReforged=true;
  r.items.splice(idx,1);
  const newIt=makeItem(newDef.id);
@@ -1941,15 +2313,16 @@ function doShopEnchant(uid,encId){
 }
 function shopServiceCost(kind){const disc=metaLv('shop')*2,act=Math.min(4,Math.max(1,current()?.region||1));return kind==='enchant'?Math.max(8,17-disc):kind==='reforge'?Math.max(4,11-disc):kind==='cleanse'?Math.max(6,12-disc):kind==='heal'?Math.max(4,8+act*2-disc):Math.max(2,5+act-disc);}
 function shopPotionOffer(r=current()){if(!r.shopPotion)r.shopPotion=randomPotionId();return POTIONS[r.shopPotion]||POTIONS.hp_pot;}
-function shopService(kind){resetReserveCredit();const r=current();if(r.phase!=='merchant'||state.pending)return;if(kind==='potion'){const pot=shopPotionOffer(r),pc=Math.max(4,pot.price-metaLv('shop'));if(r.shopPotionBought||(r.potions||[]).length>=3||r.gold<pc)return;r.gold-=pc;r.report.spent+=pc;r.shopPotionBought=true;grantPotion(r,pot.id);playCue('buy');ledger('Mua Thuốc '+pot.icon+' '+pot.name+' · -'+pc+' đồng.','good');toast('Đã mua '+pot.icon+' '+pot.name+'!');save();render();return;}const cost=shopServiceCost(kind);const curses=cursesInBag(r);if(r.gold<cost||kind==='heal'&&(r.shopHealed||r.hp>=stats().hpMax)||kind==='refresh'&&r.shopRefreshed||kind==='cleanse'&&!curses.length)return;r.gold-=cost;r.report.spent+=cost;if(kind==='heal'){r.shopHealed=true;const h=Math.min(stats().hpMax-r.hp,Math.ceil(stats().hpMax*.30));r.hp+=h;ledger('Mua thuốc tại chợ · -'+cost+' đồng, hồi '+h+' HP.','good');}else if(kind==='cleanse'){const lost=curses[0];r.items=r.items.filter(x=>x.uid!==lost.uid);playCue('cleanse');ledger('Giải Nguyền '+itemDef(lost.id).name+' tại chợ · -'+cost+' đồng.','good');toast('Đã thanh tẩy '+itemDef(lost.id).name+' khỏi túi!');}else{r.shopRefreshed=true;r.shop=rollShop();ledger('Đổi hàng ở chợ · -'+cost+' đồng.');}save();render();}
+function shopService(kind){if(!['heal','refresh','cleanse','potion'].includes(kind))return;resetReserveCredit();const r=current();if(r.phase!=='merchant'||state.pending)return;if(kind==='potion'){const pot=shopPotionOffer(r),pc=Math.max(4,pot.price-metaLv('shop'));if(r.shopPotionBought||(r.potions||[]).length>=3||r.gold<pc)return;r.gold-=pc;r.report.spent+=pc;r.shopPotionBought=true;grantPotion(r,pot.id);playCue('buy');ledger('Mua Thuốc '+pot.icon+' '+pot.name+' · -'+pc+' đồng.','good');toast('Đã mua '+pot.icon+' '+pot.name+'!');save();render();return;}const cost=shopServiceCost(kind);const curses=cursesInBag(r);if(r.gold<cost||kind==='heal'&&(r.shopHealed||r.hp>=stats().hpMax)||kind==='refresh'&&r.shopRefreshed||kind==='cleanse'&&!curses.length)return;r.gold-=cost;r.report.spent+=cost;if(kind==='heal'){r.shopHealed=true;const h=Math.min(stats().hpMax-r.hp,Math.ceil(stats().hpMax*.30));r.hp+=h;ledger('Mua thuốc tại chợ · -'+cost+' đồng, hồi '+h+' HP.','good');}else if(kind==='cleanse'){const lost=curses[0];r.items=r.items.filter(x=>x.uid!==lost.uid);playCue('cleanse');ledger('Giải Nguyền '+itemDef(lost.id).name+' tại chợ · -'+cost+' đồng.','good');toast('Đã thanh tẩy '+itemDef(lost.id).name+' khỏi túi!');}else{r.shopRefreshed=true;r.shop=rollShop();ledger('Đổi hàng ở chợ · -'+cost+' đồng.');}save();render();}
 function leaveMerchant(){if(current().phase!=='merchant')return;if(state.pending){toast('Đặt hoặc hủy vật phẩm đang cầm trước.');return;}completeNode();}
 function chooseEvent(i){resetReserveCredit();if(current().phase!=='event'||!current().event?.choices[i])return;if(state.pending){toast('Hãy đặt vật phẩm đang cầm trước.');return;}const r=current(),ev=r.event,c=ev.choices[i];
  const blocked=eventChoiceBlocked(r,c);if(blocked){toast(blocked);return;}
  if(ev.npcId!==undefined){
   const npc=FRIENDLY_NPCS.find(x=>x.id===ev.npcId);if(!npc)return;
-  if(!(r.npcSeen??=[]).includes(npc.id))r.npcSeen.push(npc.id);const promises=r.npcPromises??={};if(ev.returnVisit){if(promises[npc.id]?.done)return;promises[npc.id]={...promises[npc.id],done:true};}else if(!promises[npc.id])promises[npc.id]={region:r.region,done:false};
+  if(!(r.npcSeen??=[]).includes(npc.id))r.npcSeen.push(npc.id);const promises=r.npcPromises??={};if(ev.chapterVisit){if(!npcChapterReady(r,npc))return;promises[npc.id].epilogueDone=true;}else if(ev.returnVisit){if(promises[npc.id]?.done)return;promises[npc.id]={...promises[npc.id],done:true,returnRegion:r.region};}else if(!promises[npc.id])promises[npc.id]={region:r.region,done:false};
   unlockHero(npc.hero,'Được '+npc.name+' giúp đỡ');
   (r.npcHistory??=[]).push({id:npc.id,region:r.region,choice:c.title,detail:c.desc});r.npcHistory=r.npcHistory.slice(-40);
+  if(c.npcTask!==undefined){npcTasks(r)[npc.id]={region:r.region,node:r.activeNode,progress:0,done:false};ledger(npc.name+' · Đã nhận lời nhờ: '+NPC_TASKS[npc.id].goal+'.','good');completeNode();return;}
   if(c.npcUpgrade||c.npcPotion||c.npcCleanse||c.npcFullHeal||c.foresight){
    r.gold-=c.cost||0;r.report.spent+=c.cost||0;
    if(c.npcUpgrade)r.items.find(i=>i.uid===c.npcUpgrade).upgraded=true;
@@ -1962,10 +2335,10 @@ function chooseEvent(i){resetReserveCredit();if(current().phase!=='event'||!curr
  }
  if(c.pledge){if(carries(current(),'shell'))return;(current().gifts??=[]).push('shell');current().pledge=true;current().hp=Math.min(current().hp,stats().hpMax)}
  if(c.swordPact){const r=current();r.hpPenaltyPct=(r.hpPenaltyPct||0)+.25;r.hp=Math.max(1,Math.min(r.hp,stats().hpMax));const gid=r.items.some(i=>i.id==='mythic_thunder_sword')?'ancient_sword':'mythic_thunder_sword';ledger('Lời hẹn Rùa Vàng: Nhận Gươm Thần, mất 25% máu tối đa!','good');state.pending=makeItem(gid);state.pendingSource={type:'event'};state.selected=null;save();render();toast('Nhận Gươm Thần! Đặt vào túi hành trang.');return;}
- if(c.sacrificeRare){const r=current();const idx=r.items.findIndex(i=>['rare','epic','mythic'].includes(itemDef(i.id).rarity));if(idx<0){toast('Trong túi chưa có trang bị từ bậc Hiếm trở lên để hiến.');return;}const lost=r.items.splice(idx,1)[0];const pool=Object.keys(gifts).filter(k=>!carries(r,k));if(pool.length){const g=pool[Math.floor(Math.random()*pool.length)];(r.gifts??=[]).push(g);ledger('Hiến '+itemDef(lost.id).name+' cho Rùa Vàng → nhận Bảo vật '+gifts[g][0]+'!','good');toast('Nhận Bảo vật: '+gifts[g][0]);}else{r.gold+=25;ledger('Hiến '+itemDef(lost.id).name+' → đã đủ bảo vật, nhận +25 đồng.','good');}completeNode();return;}
- if(c.foresight){current().mapForesight=true;ledger('Rùa Vàng chỉ đường: soi trước phần thưởng toàn bản đồ tầng này!','good');toast('Đã mở Thiên Nhãn Soi Đường trên bản đồ!');completeNode();return;}if(c.cost&&current().gold<c.cost){toast('Không đủ đồng.');return;}if(c.hp<0&&current().hp<=-c.hp){toast('Máu không đủ để chọn cách này.');return;}if(c.cost){current().gold-=c.cost;current().report.spent+=c.cost;}ledger(current().event.title+' · '+c.title+' ('+c.desc+')','good');if(c.gainRelic){const g=randomUnusedGift(current());if(g){(current().gifts??=[]).push(g);ledger('Nhận Bảo vật '+gifts[g][0]+'!','good');toast('Nhận Bảo vật: '+gifts[g][0]);}else{current().gold+=25;ledger('Đã đủ bảo vật, nhận +25 đồng.','good');}}if(c.curse)addCurseToBag(current());if(c.kind==='item'){if(c.hp)current().hp=Math.max(1,Math.min(stats().hpMax,current().hp+c.hp));const id=c.itemId&&itemDef(c.itemId)?c.itemId:eventItem(c.pool);state.pending=makeItem(id);state.pendingSource={type:'event'};state.selected=null;save();render();toast('Đã nhận vật phẩm từ chuyện dọc đường. Hãy đặt vào túi.');return;}if(c.hp)current().hp=Math.max(1,Math.min(stats().hpMax,current().hp+c.hp));if(c.gold)current().gold+=c.gold;if(c.dao)state.meta.dao+=c.dao;if(c.exp)cultivate(c.exp);completeNode();}
-function randomUnusedGift(r){const pool=Object.keys(gifts).filter(k=>!carries(r,k));return pool.length?pool[Math.floor(Math.random()*pool.length)]:null;}
-function randomItemByRarities(r,rarities){const sid=r?.sectId||null;const pool=ITEMS.filter(x=>rarities.includes(x.rarity)&&x.cat!=='stone'&&x.cat!=='curse'&&(!x.sectOnly||x.sectOnly===sid));return pool.length?pool[Math.floor(Math.random()*pool.length)].id:randomItem([],sid);}
+ if(c.sacrificeRare){const r=current();const idx=r.items.findIndex(i=>['rare','epic','mythic'].includes(itemDef(i.id).rarity));if(idx<0){toast('Trong túi chưa có trang bị từ bậc Hiếm trở lên để hiến.');return;}const lost=r.items.splice(idx,1)[0];const pool=Object.keys(gifts).filter(k=>!carries(r,k));if(pool.length){const g=pool[Math.floor(gameRandom()*pool.length)];(r.gifts??=[]).push(g);ledger('Hiến '+itemDef(lost.id).name+' cho Rùa Vàng → nhận Bảo vật '+gifts[g][0]+'!','good');toast('Nhận Bảo vật: '+gifts[g][0]);}else{r.gold+=25;ledger('Hiến '+itemDef(lost.id).name+' → đã đủ bảo vật, nhận +25 đồng.','good');}completeNode();return;}
+ if(c.foresight){current().gold-=c.cost||0;current().report.spent+=c.cost||0;current().mapForesight=true;ledger(current().event.title+' · Soi trước phần thưởng toàn bản đồ hồi này'+(c.cost?' · -'+c.cost+' đồng':'')+'!','good');toast('Đã mở Thiên Nhãn Soi Đường trên bản đồ!');completeNode();return;}if(c.cost&&current().gold<c.cost){toast('Không đủ đồng.');return;}if(c.hp<0&&current().hp<=-c.hp){toast('Máu không đủ để chọn cách này.');return;}if(c.cost){current().gold-=c.cost;current().report.spent+=c.cost;}ledger(current().event.title+' · '+c.title+' ('+c.desc+')','good');if(c.gainRelic){const g=randomUnusedGift(current());if(g){(current().gifts??=[]).push(g);ledger('Nhận Bảo vật '+gifts[g][0]+'!','good');toast('Nhận Bảo vật: '+gifts[g][0]);}else{current().gold+=25;ledger('Đã đủ bảo vật, nhận +25 đồng.','good');}}if(c.curse)addCurseToBag(current());if(c.kind==='item'){if(c.hp)current().hp=Math.max(1,Math.min(stats().hpMax,current().hp+c.hp));const id=c.itemId&&itemDef(c.itemId)?c.itemId:eventItem(c.pool);state.pending=makeItem(id);state.pendingSource={type:'event'};state.selected=null;save();render();toast('Đã nhận vật phẩm từ chuyện dọc đường. Hãy đặt vào túi.');return;}if(c.hp)current().hp=Math.max(1,Math.min(stats().hpMax,current().hp+c.hp));if(c.gold)current().gold+=c.gold;if(c.dao)state.meta.dao+=c.dao;if(c.exp)cultivate(c.exp);completeNode();}
+function randomUnusedGift(r){const pool=Object.keys(gifts).filter(k=>!carries(r,k));return pool.length?pool[Math.floor(gameRandom()*pool.length)]:null;}
+function randomItemByRarities(r,rarities){const sid=r?.sectId||null;const pool=ITEMS.filter(x=>rarities.includes(x.rarity)&&x.cat!=='stone'&&x.cat!=='curse'&&(!x.sectOnly||x.sectOnly===sid));return pool.length?pool[Math.floor(gameRandom()*pool.length)].id:randomItem([],sid);}
 function placeOrPending(it,r,sourceType){
  for(let rot=0;rot<4;rot++){it.rot=rot;const pos=firstFit(it,r.items,it.uid);if(pos){it.x=pos.x;it.y=pos.y;r.items.push(it);return true;}}
  it.rot=0;state.pending=it;state.pendingSource={type:sourceType};state.selected=null;return false;
@@ -2001,7 +2374,7 @@ function applyStartingBlessing(choice){
   playCue('click');
  }else if(choice==='transform'){
   const commons=r.items.filter(x=>itemDef(x.id).rarity==='common');
-  const target=commons.length?commons[Math.floor(Math.random()*commons.length)]:r.items[Math.floor(Math.random()*r.items.length)];
+  const target=commons.length?commons[Math.floor(gameRandom()*commons.length)]:r.items[Math.floor(gameRandom()*r.items.length)];
   const lostName=target?itemDef(target.id).name:'';
   if(target)r.items=r.items.filter(x=>x.uid!==target.uid);
   const newIt=makeItem(randomItemByRarities(r,['rare','epic']));
@@ -2145,6 +2518,16 @@ function optimizeBagLayout(items,owner=current(),w=bagW(),h=bagH()){
  return output&&layoutIsValid(output,w,h)?{complete:true,items:output,improvement:base-best}:{complete:false};
 }
 
+function packLinkChanges(before,after,r){
+ const keys=['damage','heal','shield','energy','pierce','cd','cost','enemyPoison','burn','stun','liefHeal','liefZap'];
+ const labels={damage:'ST',heal:'hồi máu',shield:'khiên',energy:'hồi thể lực',pierce:'xuyên thủ',cd:'hồi chiêu',cost:'tiêu hao',enemyPoison:'độc',burn:'lửa',stun:'choáng',liefHeal:'hồi phụ',liefZap:'đòn phụ'};
+ const describe=(it,items)=>ACTIVE[it.id]?tuneSkill(pocketSkill({...ACTIVE[it.id],links:[]},it,r),it,items,r):null;
+ return before.flatMap(old=>{const next=after.find(x=>x.uid===old.uid);if(!next)return [];const a=describe(old,before),b=describe(next,after);if(!a||!b)return [];
+ const altered=keys.filter(k=>(a[k]||0)!==(b[k]||0)).map(k=>labels[k]+' '+(k==='pierce'?Math.round((a[k]||0)*100)+'%':(a[k]||0))+' → '+(k==='pierce'?Math.round((b[k]||0)*100)+'%':(b[k]||0)));
+ const dirBefore=directionMatches(old,before).length>0,dirAfter=directionMatches(next,after).length>0;
+ if(dirBefore!==dirAfter)altered.push(dirAfter?'Có liên kết hướng':'Mất liên kết hướng');
+ return altered.length?[{name:itemDef(old.id).name,detail:altered.join(' · ')}]:[];});
+}
 function autoPack(){
  if(['battle','defeat','victory'].includes(current().phase)){toast('Không thể thay đổi hành trang khi đang giao chiến.');return;}
  const pending=state.pending,source=state.pendingSource;
@@ -2165,52 +2548,117 @@ function autoPack(){
   const old=run.items.find(i=>i.uid===next.uid),from=old?pocketEffect(run,old):'',to=pocketEffect(run,next);
   return from===to?[]:[esc(itemDef(next.id).name)+' · '+(from||'Không có')+' → '+(to||'Không có')];
  });
- if(!changes.length&&signature(before)===signature(after)){apply();return;}
+ const changedLinks=packLinkChanges(run.items,result.items,run);if(!changes.length&&!changedLinks.length&&signature(before)===signature(after)){apply();return;}
  const list=xs=>xs.length?xs.map(l=>esc(itemDef(l.a.id).name)+' + '+esc(itemDef(l.b.id).name)+' → <b>'+esc(resultName(l.recipeIndex))+'</b>').join('<br>'):'Không có cặp ghép';
- showModal('Xem trước khi tự xếp',(changes.length?'<p>Hiệu ứng túi thay đổi</p>'+changes.join('<br>'):'')+'<p>Ghép hiện tại</p>'+list(before)+'<p>Sau khi xếp</p>'+list(after)+'<p>Cặp mới sẽ tự ghép khi thắng trận nếu đủ chỗ.</p>',[{label:'Giữ nguyên',secondary:true},{label:'Xếp lại',onClick:apply}]);
+ showModal('Xem trước khi tự xếp',(changedLinks.length?'<div class="pack-link-warning"><b>Hiệu lực liên kết sẽ thay đổi</b><ul>'+changedLinks.map(v=>'<li><strong>'+esc(v.name)+'</strong> · '+esc(v.detail)+'</li>').join('')+'</ul></div>':'')+(changes.length?'<p>Hiệu ứng túi thay đổi</p>'+changes.join('<br>'):'')+'<p>Ghép hiện tại</p>'+list(before)+'<p>Sau khi xếp</p>'+list(after)+'<p>Cặp mới sẽ tự ghép khi thắng trận nếu đủ chỗ.</p>',[{label:'Giữ nguyên',secondary:true},{label:'Xếp lại',onClick:apply}]);
 }
 function rerollRewards(){const r=current();if(!['reward','treasure'].includes(r.phase)||state.pending)return;if((r.rerollsLeft||0)<=0){toast('Hết lượt Đổi vận ở tầng này.');return;}r.rerollsLeft--;r.rewardOptions=rollRewards();ledger('Dùng Đổi vận đổi 3 vật phẩm mới.','good');playCue('cast');save();render();toast('Đã đổi 3 vật phẩm mới!');}
-function upgrade(id,fromModal=false){if(current()?.phase==='battle'){toast('Không thể nâng cấp khi đang giao chiến.');return;}syncMeta();const s=skillDef(id);if(!s)return;const lv=metaLv(id);if(lv>=s.max){toast('Kỹ năng này đã đạt cấp tối đa.');return;}if(!skillReqMet(id)){toast('Chưa mở khóa điều kiện nhánh trước.');return;}const cost=upgradeCost(id);if(state.meta.dao<cost){toast('Chưa đủ Điểm tài.');return;}state.meta.dao-=cost;state.meta.skills[id]=lv+1;syncMeta();if(id==='hp'&&current()&&!['defeat','victory'].includes(current().phase))current().hp=Math.min(stats().hpMax,current().hp+9);if(id==='reroll'&&current()&&!['defeat','victory'].includes(current().phase))current().rerollsLeft=(current().rerollsLeft||0)+1;playCue('forge');save();render();toast('Đã lĩnh ngộ '+s.name+' (Cấp '+(lv+1)+'/'+s.max+')!');if(fromModal)openSkillTree();}
+function upgrade(id,fromModal=false){if(DAILY_DATE){toast('Thử thách ngày không dùng nâng cấp lâu dài.');return;}if(current()?.phase==='battle'){toast('Không thể nâng cấp khi đang giao chiến.');return;}syncMeta();const s=skillDef(id);if(!s)return;const lv=metaLv(id);if(lv>=s.max){toast('Kỹ năng này đã đạt cấp tối đa.');return;}if(!skillReqMet(id)){toast('Chưa mở khóa điều kiện nhánh trước.');return;}const cost=upgradeCost(id);if(state.meta.dao<cost){toast('Chưa đủ Điểm tài.');return;}state.meta.dao-=cost;state.meta.skills[id]=lv+1;syncMeta();if(id==='hp'&&current()&&!['defeat','victory'].includes(current().phase))current().hp=Math.min(stats().hpMax,current().hp+9);if(id==='reroll'&&current()&&!['defeat','victory'].includes(current().phase))current().rerollsLeft=(current().rerollsLeft||0)+1;playCue('forge');save();render();toast('Đã lĩnh ngộ '+s.name+' (Cấp '+(lv+1)+'/'+s.max+')!');if(fromModal)openSkillTree();}
 function openSkillTree(){syncMeta();const totalLv=SKILL_TREE.reduce((n,s)=>n+metaLv(s.id),0),totalMax=SKILL_TREE.reduce((n,s)=>n+s.max,0);const html=`<div class="skill-tree-header"><div><b>Điểm tài hiện có: ${state.meta.dao} ✧</b><small style="display:block;color:#a8b8a7">Kỷ lục hành trình: Hồi ${state.meta.maxFloor} · Đã lĩnh ngộ ${totalLv}/${totalMax} cấp</small></div>${state.meta.lastHeirloom?`<small style="color:#d8c18b">Truyền thừa chờ kế thừa: ${esc(itemDef(state.meta.lastHeirloom).name)}</small>`:''}</div><div class="skill-branches">${SKILL_BRANCHES.map(br=>`<div class="skill-branch"><h4>${esc(br.name)}</h4><div class="skill-grid">${SKILL_TREE.filter(s=>s.branch===br.id).map(s=>{const lv=metaLv(s.id),maxed=lv>=s.max,reqOk=skillReqMet(s.id),cost=upgradeCost(s.id),canBuy=!maxed&&reqOk&&state.meta.dao>=cost&&current()?.phase!=='battle';const reqText=!reqOk?`Cần ${skillDef(s.req.id).name} Cấp ${s.req.lv}`:maxed?'Bậc cao nhất':'';return `<div class="skill-node ${maxed?'maxed':!reqOk?'locked':''}"><div class="skill-node-top"><b>${esc(s.name)}</b><span class="upgrade-lv">${lv}/${s.max}</span></div><p>${esc(s.desc)}</p><div class="skill-node-foot"><span class="skill-req">${esc(reqText)}</span><button class="skill-buy-btn" data-tree-buy="${s.id}" ${canBuy?'':'disabled'}>${maxed?'Tối đa':cost+' điểm'}</button></div></div>`;}).join('')}</div></div>`).join('')}</div>`;showModal('Sân võ · Cây Kỹ Năng',html,[{label:'Đóng'}]);$('modal-body').querySelectorAll('[data-tree-buy]').forEach(b=>b.onclick=()=>upgrade(b.dataset.treeBuy,true));}
 function typeIcon(type){return NODE_ICONS[type]||'?';}
+// Layout uses fixed stage ordering only; the existing graph, node IDs and saves are unchanged.
+function mapChartRows(r){
+ return terrainRoute(r)?TERRAIN_ROWS:longRoute(r)?[[0],[1,2],[3,4,5],[6,7],[8,9],[11,12],[13,14],[10]]:[[0],[1,2],[3,4,5],[6,7],[8,9],[10]];
+}
+function mapChartPosition(id,r,vertical=false){
+ const rows=mapChartRows(r),step=rows.findIndex(ids=>ids.includes(id)),lane=rows[step].indexOf(id),count=rows[step].length;
+ const progress=step/(rows.length-1),lanes=count===1?[500]:count===2?[295,705]:count===3?[170,500,830]:[135,380,625,870];
+ // Slight, deterministic stagger looks like trails across terrain, not columns of cards.
+ const key=r.nodes[0].trail||0,normal=lanes[lane]+(count===1?0:Math.sin((step+1)*2.19+lane*1.7+key)*29);
+ const advance=60+progress*880+(step===0||step===rows.length-1?0:Math.sin(lane*1.8+step*2.3+key)*(vertical?7:22));
+ return vertical?[normal,1000-advance]:[advance,normal];
+}
+function mapChartPath(a,b,r,vertical){
+ const A=mapChartPosition(a,r,vertical),B=mapChartPosition(b,r,vertical);
+ const bend=Math.sin((a+1)*1.4+b)*18;
+ return `M${A[0]} ${A[1]} Q${(A[0]+B[0])/2+(vertical?bend:0)} ${(A[1]+B[1])/2+(vertical?0:bend)} ${B[0]} ${B[1]}`;
+}
+const MAP_CHART_TYPES={start:'Khởi hành',battle:'Yêu thú',elite:'Tinh anh',boss:'Trùm',treasure:'Rương đồ',merchant:'Chợ',event:'Chuyện lạ',rest:'Suối nghỉ'};
+// Camera only: scrolling never changes the journey or its saved state.
+function mapCameraTarget(x,y,w,h,vw,vh,vertical){
+ const clamp=(v,max)=>Math.max(0,Math.min(v,Math.max(0,max)));
+ return [clamp(x-vw*(vertical?.5:.28),w-vw),clamp(y-vh*(vertical?.71:.5),h-vh)];
+}
+function focusMapCamera(host){
+ const view=host?.querySelector?.('.chart-scroll'),node=host?.querySelector?.('.chart-node.current');
+ if(!view?.clientWidth||!view.clientHeight||!node?.getBoundingClientRect)return false;
+ const a=view.getBoundingClientRect(),b=node.getBoundingClientRect(),vertical=typeof matchMedia==='function'&&matchMedia('(max-width:950px)').matches;
+ const x=b.left+b.width/2-a.left+view.scrollLeft,y=b.top+b.height*.66-a.top+view.scrollTop;
+ const [left,top]=mapCameraTarget(x,y,view.scrollWidth,view.scrollHeight,view.clientWidth,view.clientHeight,vertical);
+ view.scrollLeft=left;view.scrollTop=top;host._mapNeedsFocus=false;host._mapOrientation=vertical;return true;
+}
+function setupMapCamera(host,key,old){
+ const view=host.querySelector?.('.chart-scroll');
+ if(!view?.addEventListener||!view.getBoundingClientRect)return;
+ const same=host._mapCameraKey===key;
+ host._mapCameraKey=key;
+ if(!same)host._mapNeedsFocus=true;
+ else if(old&&!host._mapNeedsFocus){view.scrollLeft=old.left;view.scrollTop=old.top;}
+ if(host._mapNeedsFocus)focusMapCamera(host);
+ let drag=null,suppress=false;
+ view.addEventListener('pointerdown',e=>{
+  suppress=false;
+  if(e.pointerType!=='mouse'||e.button!==0)return;
+  drag={id:e.pointerId,x:e.clientX,y:e.clientY,left:view.scrollLeft,top:view.scrollTop,moved:false};
+ });
+ view.addEventListener('pointermove',e=>{
+  if(!drag||drag.id!==e.pointerId)return;
+  if(!(e.buttons&1)){drag=null;view.classList.remove('dragging');return;}
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved&&Math.hypot(dx,dy)<7)return;
+  if(!drag.moved){drag.moved=true;view.setPointerCapture?.(e.pointerId);view.classList.add('dragging');}
+  view.scrollLeft=drag.left-dx;view.scrollTop=drag.top-dy;e.preventDefault();
+ });
+ const end=e=>{if(!drag||drag.id!==e.pointerId)return;suppress=drag.moved;drag=null;view.classList.remove('dragging');};
+ view.addEventListener('pointerup',end);view.addEventListener('pointercancel',end);view.addEventListener('lostpointercapture',end);
+ view.addEventListener('click',e=>{if(suppress){suppress=false;e.preventDefault();e.stopImmediatePropagation();}},true);
+ view.addEventListener('keydown',e=>{
+  if(e.target!==view)return;
+  const delta={ArrowLeft:[-200,0],ArrowRight:[200,0],ArrowUp:[0,-180],ArrowDown:[0,180]}[e.key];
+  if(delta){e.preventDefault();view.scrollLeft+=delta[0];view.scrollTop+=delta[1];}
+ });
+ host.querySelector('.chart-center')?.addEventListener('click',()=>focusMapCamera(host));
+}
 function drawMap(){
  const host=$('world-map'),r=current();
- if(!host||!r)return;host.dataset.land=landStory(r).art;host.dataset.longRoute=String(longRoute(r));
- const signature=JSON.stringify([r.journey,r.region,trail(r)?.name,r.currentNode,r.phase,r.selectedNode,r.visited,r.completed,r.nodes.map(n=>[n.id,n.type,n.enemyIndex,n.aspect]),r.rivals.map(a=>[a.id,a.node,a.alive]),r.claims,r.mapDuel,r.mapForesight]);if(host.dataset.signature===signature)return;host.dataset.signature=signature;
- const oldMarkers=new Map([...host.querySelectorAll('.player-marker,.rival-marker')].map(el=>[el.dataset.rival??'player',{left:el.style.left,top:el.style.top}]));
- const selected=r.selectedNode!==undefined&&r.selectedNode!==null?nodeById(r.selectedNode):null;
- const future=selected&&availableNode(selected)?aheadOf(selected.id,r):new Set();
- const paths=edges().map(([a,b])=>{
-   const A=mapPos(a,r),B=mapPos(b,r);
+ if(!host||!r)return;host.dataset.land=landStory(r).art;host.dataset.regionId=r.nodes[0]?.regionId||'';host.dataset.longRoute=String(longRoute(r));host.dataset.terrain=String(terrainRoute(r));
+ const signature=JSON.stringify([r.journey,r.region,r.sectId,trail(r)?.name,r.currentNode,r.phase,r.selectedNode,r.visited,r.completed,r.nodes.map(n=>[n.id,n.type,n.enemyIndex,n.aspect,n.hiddenBoss]),r.nodes[0]?.regionId,r.mapForesight]);if(host.dataset.signature===signature)return;host.dataset.signature=signature;
+ const selected=r.selectedNode!=null?nodeById(r.selectedNode):null;
+ const future=selected&&availableNode(selected)?aheadOf(selected.id,r):new Set(),reachableSet=aheadOf(r.currentNode,r);
+ const view=host.querySelector?.('.chart-scroll'),oldCamera=view?.getBoundingClientRect?{left:view.scrollLeft,top:view.scrollTop}:null;
+ const cameraKey=[r.journey,r.region,r.currentNode].join(':');
+ const pathMarkup=vertical=>edges(r).map(([a,b])=>{
    const done=r.visited.some((id,i)=>id===a&&r.visited[i+1]===b);
-   const reachable=(a===r.currentNode&&availableNode(nodeById(b)))||(b===r.currentNode&&availableNode(nodeById(a)));
-   const dx=B[0]-A[0],dy=B[1]-A[1];
-   const bend=Math.max(-34,Math.min(34,dx*.08));
-   const mx=(A[0]+B[0])/2+bend,my=(A[1]+B[1])/2-(dy*.08);
-   return `<path class="map-path-shadow" d="M${A[0]} ${A[1]} Q${mx} ${my} ${B[0]} ${B[1]}"/><path class="map-path ${done?'path-done':''} ${reachable?'path-open':''} ${future.has(a)?'path-future':''}" d="M${A[0]} ${A[1]} Q${mx} ${my} ${B[0]} ${B[1]}"/>`;
+   const reachable=a===r.currentNode&&availableNode(nodeById(b));
+   const d=mapChartPath(a,b,r,vertical);
+   return `<path class="map-path-shadow ${done||reachable?'near-path':''}" d="${d}"/><path class="map-path ${!reachableSet.has(a)&&!done&&!reachable?'path-away':''} ${done?'path-done':''} ${reachable?'path-open':''} ${future.has(a)&&a===selected?.id?'path-next':future.has(a)?'path-future':''} ${selected?.id===b&&reachable?'path-selected':''}" d="${d}"/>`;
  }).join('');
  const nodes=r.nodes.map(n=>{
-   const [x,y]=mapPos(n.id,r),avail=availableNode(n),done=n.completed,cur=n.id===r.currentNode,sel=selected&&selected.id===n.id;
-   const cls=[avail?'available':'',done?'done':'',cur?'current':'',!avail&&!done&&!cur?'locked':'',n.type==='boss'?'boss':'',sel?'selected':''].join(' ');
-   const landmarkSrc=nodeVisual(n);
+   const [x,y]=mapChartPosition(n.id,r),[mx,my]=mapChartPosition(n.id,r,true),avail=availableNode(n),done=n.completed,cur=n.id===r.currentNode,sel=selected?.id===n.id;
+   const cls=[avail?'available':'',done?'done':'',cur?'current':'',!avail&&!done&&!cur?'locked':'',!reachableSet.has(n.id)&&!done&&!cur?'off-route':'',n.type==='boss'?'boss':'',sel?'selected':''].join(' ');
    const encounter=isCombatNode(n)?enemyBaseFor(n):null;
-   return `<button class="map-node ${cls}" data-node="${n.id}" style="left:${x/10}%;top:${y/10}%" aria-label="${esc(n.label)} · ${esc(encounterLabel(n)+(encounter?' · '+encounter.name:''))}" title="${esc(n.label)} · ${esc(encounterLabel(n)+(encounter?' · '+encounter.name:''))}">
-     <span class="node-art"><img src="${landmarkSrc}" alt="" draggable="false" loading="eager"></span>
-     <span class="node-pin pin-${n.type}">${encounter?.art==='cultist'?'TU':({battle:'Y',elite:'E',boss:'B',treasure:'R',merchant:'CH',event:'?',rest:'H',start:'Đ'}[n.type]||'?')}</span>
-     <span class="node-label">${esc(n.label)}</span>
-     ${done?'<span class="node-check">✓</span>':(r.mapForesight&&!cur?`<span class="node-foresight">👁 ${esc(encounter?encounter.name:(NODE_NAMES[n.type]||n.type))}</span>`:'')}
+   const type=n.hiddenBoss?'Yêu vương ẩn':encounter?.human?(n.type==='elite'?'Thổ phỉ mạnh':'Thổ phỉ'):MAP_CHART_TYPES[n.type]||NODE_NAMES[n.type];
+   const status=cur?'Đang ở đây':done?'Đã qua':sel&&avail?'Đã chọn, bấm lại để đi':avail?'Có thể đến':'Chưa mở';
+   const name=n.type==='start'?'Khởi hành':n.label;
+   return `<button class="map-node chart-node ${cls}" data-node="${n.id}" style="--x:${x/10}%;--y:${y/10}%;--mx:${mx/10}%;--my:${my/10}%" aria-label="${esc(name)} · ${esc(type)} · ${status}${encounter?' · '+esc(encounter.name):''}" aria-disabled="${!avail}" aria-pressed="${!!sel}" ${avail?'':'tabindex="-1"'} title="${esc(name)} · ${esc(type)}${encounter?' · '+esc(encounter.name):''}">
+     <span class="node-art"><img src="${cur?mcIdentity(sectFor(r.sectId).art).sprite:nodeVisual(n)}" alt="" draggable="false" loading="eager"></span>
+     <span class="map-stone" aria-hidden="true"></span><span class="chart-node-copy">${starMarkup(n)}<span class="node-label">${esc(name)}</span><span class="chart-type type-${n.type}">${cur?'Bạn đang ở đây':done?'✓ Đã qua':esc(type)}</span>${r.mapForesight&&!cur&&!done&&encounter?`<span class="chart-mobile-foresight">${esc(encounter.name)}</span>`:''}</span>
+     ${sel&&avail?'<span class="chart-confirm">✓ Bấm lại để đi</span>':''}
+     ${r.mapForesight&&!cur&&!done&&!sel?`<span class="node-foresight">${esc(encounter?encounter.name:type)}</span>`:''}
    </button>`;
  }).join('');
- const [px,py]=mapPos(r.currentNode,r);
- const playerX=Math.max(4,Math.min(96,px/10-5.1));
- const playerY=Math.max(7,Math.min(91,py/10+4.4));
- host.innerHTML=`<svg class="map-route-layer" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${paths}</svg>${nodes}<div class="player-marker" style="left:${playerX}%;top:${playerY}%"><img src="Assets/mc/MapSprites/mc-map-${String(sectFor(current().sectId).art).padStart(2,'0')}.webp" alt="Nhân vật của bạn" draggable="false"><span>NGƯỜI CHƠI</span></div>`;
-
- host.querySelectorAll('[data-node]').forEach(el=>el.addEventListener('click',()=>chooseNode(Number(el.dataset.node))));
- for(const el of host.querySelectorAll('.player-marker,.rival-marker')){const old=oldMarkers.get(el.dataset.rival??'player');if(old&&(old.left!==el.style.left||old.top!==el.style.top)&&!matchMedia('(prefers-reduced-motion: reduce)').matches){el.animate([{left:old.left,top:old.top},{left:el.style.left,top:el.style.top}],{duration:620,easing:'ease-in-out'});}}
-
+ const steps=mapChartRows(r),at=steps.findIndex(row=>row.includes(r.currentNode));
+ const title=storyAct(r)?.name||regionName(r),goal=storyAct(r)?.seal||'Thử thách';
+ 
+ host.innerHTML=`<div class="chart-heading"><div><span class="chart-region">Hồi ${r.region} · ${esc(trail(r)?.name||'Đường cũ')}${r.ascension?' · TK '+r.ascension:''}</span><h2>${esc(title)}</h2></div><div class="chart-legend" aria-label="Chú giải bản đồ"><span><i class="legend-dot available"></i>Có thể đến</span><span><i class="legend-dot done"></i>Đã qua</span><span><i class="legend-dot locked"></i>Chưa mở</span><span><i class="legend-route"></i>Lối tiếp</span></div><div class="chart-progress"><button type="button" class="chart-center" title="Đưa bản đồ về vị trí của bạn">⌖ Về vị trí</button><span>${esc(goal)}</span><b>${Math.max(0,at)} / ${steps.length-1} chặng</b><div class="chart-progress-track"><i style="width:${Math.max(0,at)/(steps.length-1)*100}%"></i></div></div></div><div class="chart-scroll" tabindex="0" aria-label="Bản đồ rộng, kéo hoặc dùng phím mũi tên để xem"><div class="chart-world"><div class="chart-landscape" style="background-image:url('Assets/maps/thanh-van.webp')"></div><div class="chart-track"><svg class="map-route-layer chart-wide" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${pathMarkup(false)}</svg><svg class="map-route-layer chart-narrow" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${pathMarkup(true)}</svg>${nodes}</div></div></div><span class="chart-pan-hint">Kéo bản đồ để xem đường xa</span>`;
+ setupMapCamera(host,cameraKey,oldCamera);
+ host.querySelectorAll('[data-node]').forEach(el=>{
+  el.addEventListener('click',()=>activateMapNode(Number(el.dataset.node)));
+  el.addEventListener('keydown',e=>{if(e.repeat&&(e.key==='Enter'||e.key===' '))e.preventDefault();if(e.key==='Escape'){e.preventDefault();const id=el.dataset.node;clearMapChoice();host.querySelector?.('[data-node="'+id+'"]')?.focus?.({preventScroll:true});}});
+ });
+ host.onclick=e=>{if(e.target.closest?.('.chart-track')&&!e.target.closest?.('[data-node]'))clearMapChoice();};
  const open=r.nodes.filter(availableNode).length;
- $('map-hint-text').textContent=r.phase==='map'?`${open} lối đi đang mở. Chọn một địa điểm trên bản đồ để xem cơ hội, mức nguy hiểm và phần thưởng.`:'Đang xử lý cơ hội tại địa điểm đã chọn.';
+ $('map-hint-text').textContent=r.phase==='map'?`${open} lối đi đang mở. Bấm địa điểm sáng để xem trước, bấm lại để đi.`:'Đang xử lý địa điểm đã chọn.';
 }
 function shapeClipPolygon(shape,dim){
  if(shape.length===dim.w*dim.h)return 'none';
@@ -2272,7 +2720,7 @@ function drawRecipes(grid,r,sel,links,ox,oy,size,gap){
  const tip=$('craft-tip');if(tip)tip.textContent=sel?.lockFuse?'Đang khóa ghép · Chọn Mở khóa ghép để dùng món này':pairs.length?(links.length?'━ '+itemDef(links[0].a.id).name+' + '+itemDef(links[0].b.id).name+' → '+resultName(links[0].recipeIndex)+' · Thắng trận để ghép'+(pairs.length>links.length?'　┄ Vàng · Cần đặt sát cạnh':''):'┄ Kéo '+itemDef(pairs[0].a.id).name+' sát cạnh '+itemDef(pairs[0].b.id).name+' (ngang hoặc dọc)'):'Chọn một món để xem nguyên liệu ghép cùng';
 }
 
-function renderItemDetail(){const r=current(),p=state.pending,selected=selectedGear(r),inReserve=!p&&selected&&reserveItems(r).includes(selected),it=p||selected;$('cancel-pending-btn').hidden=!p;$('clear-selection-btn').hidden=!selected;const lbtn=$('lock-fuse-btn');if(lbtn){const inRec=selected&&!inReserve&&RECIPES.some(q=>q[0]===selected.id||q[1]===selected.id);lbtn.hidden=!inRec;lbtn.disabled=!inRec||['battle','defeat','victory'].includes(r.phase);lbtn.textContent=selected?.lockFuse?'Mở khóa ghép':'Khóa ghép';}const selCurse=selected&&itemDef(selected.id)?.curse;$('discard-item-btn').disabled=!selected||selCurse||['battle','defeat','victory'].includes(r.phase);$('discard-item-btn').hidden=!selected;$('discard-item-btn').textContent=selCurse?'Vật Nguyền (Cần Giải nguyền)':selected?'Bán '+itemDef(selected.id).name+' (+'+(inReserve?salePrice(selected.id):itemSale(selected))+' đồng)':'Bán đồ trong túi';$('cancel-pending-btn').textContent=state.pendingSource?.type==='event'?'Bỏ vật phẩm':'Hủy đặt';if(!it){$('item-name').textContent='Sắp xếp hành trang';$('item-desc').textContent='Chạm món đồ rồi chạm ô trống để di chuyển. Cất món chưa dùng xuống kho dự trữ. Hai món viền vàng sẽ tự ghép khi thắng trận.';$('bag-tip').textContent='Chạm chọn đồ, rồi chạm ô trống để chuyển. Tự xếp để dồn chỗ trống. Nhấn R để xoay.';return;}const d=itemDef(it.id),s=inReserve?d.stats:pocketStats(r,it),arr=[];if(s.atk)arr.push(`Công +${s.atk}`);if(s.def)arr.push(`Thủ +${s.def}`);if(s.hp)arr.push(`HP +${s.hp}`);if(s.qi)arr.push(`Khí +${s.qi}`);if(s.heal)arr.push(`${d.cat==='cauldron'?'Dưỡng dược':'Hồi cơ bản'} +${s.heal}`);if(s.burst)arr.push(`Kích phát +${s.burst}%`);if(s.gold)arr.push(`Bán ${itemSale(it)} đồng`);if(s.crit)arr.push(`Bạo +${Math.round(s.crit*100)}%`);const fMatch=fusionLinks(r.items).find(l=>l.a.uid===it.uid||l.b.uid===it.uid);const hints=RECIPES.filter(q=>q[0]===it.id||q[1]===it.id).map(q=>`+${itemDef(q[0]===it.id?q[1]:q[0]).name}→${resultName(RECIPES.indexOf(q))}`);$('item-name').textContent=d.name+(it.upgraded?' +1':'')+(it.enchant&&ENCHANTS[it.enchant]?' · '+ENCHANTS[it.enchant].icon+' '+ENCHANTS[it.enchant].name:'')+(d.rarity==='mythic'?' · BÁU VẬT':'');$('item-desc').textContent=(p?'Đang cầm · ':inReserve?'Dự trữ · Không có hiệu lực. Chạm ô túi để trang bị. ':pocketInfo(r,it))+d.desc+' '+arr.join(' · ')+' — '+skillDescription(it)+(fMatch?' · ✦ Đang chờ ghép đồ sau trận thành '+resultName(fMatch.recipeIndex)+'!':hints.length?' · Công thức: '+hints.join(' | '):'');$('bag-tip').textContent=p?`Đang cầm ${d.name}. Bấm ô đã mở để đặt · Chọn đồ trong túi để bán hoặc kéo đổi chỗ · R xoay đồ đang cầm.`:'Đặt 2 nguyên liệu đúng công thức sát cạnh nhau (viền vàng nhấp nháy) — thắng 1 trận sẽ tự động ghép đồ!';}
+function renderItemDetail(){const r=current(),p=state.pending,selected=selectedGear(r),inReserve=!p&&selected&&reserveItems(r).includes(selected),it=p||selected;$('item-detail').hidden=!it;$('cancel-pending-btn').hidden=!p;$('clear-selection-btn').hidden=!selected;const lbtn=$('lock-fuse-btn');if(lbtn){const inRec=selected&&!inReserve&&RECIPES.some(q=>q[0]===selected.id||q[1]===selected.id);lbtn.hidden=!inRec;lbtn.disabled=!inRec||['battle','defeat','victory'].includes(r.phase);lbtn.textContent=selected?.lockFuse?'Mở khóa ghép':'Khóa ghép';}const selCurse=selected&&itemDef(selected.id)?.curse;$('discard-item-btn').disabled=!selected||selCurse||['battle','defeat','victory'].includes(r.phase);$('discard-item-btn').hidden=!selected;$('discard-item-btn').textContent=selCurse?'Vật Nguyền (Cần Giải nguyền)':selected?'Bán '+itemDef(selected.id).name+' (+'+(inReserve?salePrice(selected.id):itemSale(selected))+' đồng)':'Bán đồ trong túi';$('cancel-pending-btn').textContent=state.pendingSource?.type==='event'?'Bỏ vật phẩm':'Hủy đặt';if(!it){$('item-name').textContent='Sắp xếp hành trang';$('item-desc').textContent='Chạm món đồ rồi chạm ô trống để di chuyển. Cất món chưa dùng xuống kho dự trữ. Hai món viền vàng sẽ tự ghép khi thắng trận.';$('bag-tip').textContent='Chạm chọn đồ, rồi chạm ô trống để chuyển. Tự xếp để dồn chỗ trống. Nhấn R để xoay.';return;}const d=itemDef(it.id),s=inReserve?d.stats:pocketStats(r,it),arr=[];if(s.atk)arr.push(`Công +${s.atk}`);if(s.def)arr.push(`Thủ +${s.def}`);if(s.hp)arr.push(`HP +${s.hp}`);if(s.qi)arr.push(`Khí +${s.qi}`);if(s.heal)arr.push(`${d.cat==='cauldron'?'Dưỡng dược':'Hồi cơ bản'} +${s.heal}`);if(s.burst)arr.push(`Kích phát +${s.burst}%`);if(s.gold)arr.push(`Bán ${itemSale(it)} đồng`);if(s.crit)arr.push(`Bạo +${Math.round(s.crit*100)}%`);const fMatch=fusionLinks(r.items).find(l=>l.a.uid===it.uid||l.b.uid===it.uid);const hints=RECIPES.filter(q=>q[0]===it.id||q[1]===it.id).map(q=>`+${itemDef(q[0]===it.id?q[1]:q[0]).name}→${resultName(RECIPES.indexOf(q))}`);$('item-name').textContent=d.name+(it.upgraded?' +1':'')+(it.enchant&&ENCHANTS[it.enchant]?' · '+ENCHANTS[it.enchant].icon+' '+ENCHANTS[it.enchant].name:'')+(d.rarity==='mythic'?' · BÁU VẬT':'');$('item-desc').textContent=(p?'Đang cầm · ':inReserve?'Dự trữ · Không có hiệu lực. Chạm ô túi để trang bị. ':pocketInfo(r,it))+d.desc+' '+arr.join(' · ')+' — '+skillDescription(it)+(fMatch?' · ✦ Đang chờ ghép đồ sau trận thành '+resultName(fMatch.recipeIndex)+'!':hints.length?' · Công thức: '+hints.join(' | '):'');$('bag-tip').textContent=p?`Đang cầm ${d.name}. Bấm ô đã mở để đặt · Chọn đồ trong túi để bán hoặc kéo đổi chỗ · R xoay đồ đang cầm.`:'Đặt 2 nguyên liệu đúng công thức sát cạnh nhau (viền vàng nhấp nháy) — thắng 1 trận sẽ tự động ghép đồ!';}
 function renderSynergy(){const r=current(),s=stats(),fLinks=fusionLinks(r.items),allLinks=fusionLinks(r.items,true);
  $('synergy-total').textContent=`${fLinks.length} cặp chờ ghép đồ`;
  const chips=allLinks.map(l=>{const out=itemDef(l.outId);return `<span class="synergy-chip ${l.locked?'locked-chip':'fusion-chip'}" title="Ô ${l.aPos} ↔ ô ${l.bPos}"><b>${l.locked?'🔒 ':'✦ '}${resultName(l.recipeIndex)}${known(l.recipeIndex)&&out.rarity==='mythic'?' (Báu vật)':''}</b><small>${esc(itemDef(l.a.id).name)} + ${esc(itemDef(l.b.id).name)} · ${l.locked?'Đã khóa ghép (chọn món để mở khóa)':'Thắng 1 trận tự ghép'}</small></span>`;});
@@ -2285,7 +2733,7 @@ function renderSynergy(){const r=current(),s=stats(),fLinks=fusionLinks(r.items)
  if(s.heal)chips.push(`<span class="synergy-chip build-bonus"><b>✦ Hồi phục kỹ năng +${s.heal}${s.healRaw>s.heal?' · đã chạm giới hạn':''}</b><small>Áp dụng cho kỹ năng hồi máu</small></span>`);
  $('synergy-list').innerHTML=tactics(r)+(chips.length?chips.join(''):'<span class="no-synergy">Chưa có cặp chờ ghép đồ. Bấm "Công thức" để xem 34 công thức ghép trang bị & Báu vật.</span>');if(activeDrawer==='synergy')refreshDrawerLayout();
 }
-function renderStats(){const r=current(),s=stats();r.hp=Math.max(0,Math.min(r.hp,s.hpMax));$('journey-label').textContent=`Chuyến ${String(r.journey).padStart(2,'0')}`;$('gold-label').textContent=r.gold;$('dao-label').textContent=state.meta.dao;const ascTag=(r.ascension||0)>0?` · ⚡TK${r.ascension}`:'';$('progress-label').textContent=(r.region<=4?`Hồi ${r.region}/4 · ${Math.max(0,r.completed.length-1)}/${routeLength(r)}`:`∞ T${r.region} · ${Math.max(0,r.completed.length-1)}/${routeLength(r)}`)+ascTag;$('sect-tag').textContent=r.sect;$('cultivator-sect').textContent=sectFor(r.sectId).title||r.sect;const cn=document.querySelector('.cultivator-name');if(cn)cn.textContent=r.sect;const face=document.querySelector('.cultivator-portrait img');const faceSrc=`Assets/mc/face/${sectFor(r.sectId).art}.webp`;if(face&&face.getAttribute('src')!==faceSrc)face.setAttribute('src',faceSrc);const ch=$('room-hero-chibi');const chSrc=`Assets/mc/MapSprites/mc-map-${String(sectFor(r.sectId).art).padStart(2,'0')}.webp`;if(ch&&ch.getAttribute('src')!==chSrc)ch.setAttribute('src',chSrc);$('rank-tag').textContent=RANKS[r.rank].name;$('hp-label').textContent=`${Math.max(0,Math.ceil(r.hp))} / ${s.hpMax}`;$('hp-bar').style.width=`${Math.max(0,Math.min(100,r.hp/s.hpMax*100))}%`;$('qi-label').textContent=r.phase==='battle'&&r.combat?`${r.combat.energy}/${r.combat.energyMax}`:s.qi;$('qi-bar').style.width=`${r.phase==='battle'&&r.combat?r.combat.energy/r.combat.energyMax*100:Math.min(100,s.qi*7)}%`;$('atk-stat').textContent=s.atk;$('def-stat').textContent=s.def;$('crit-stat').textContent=`${Math.round(s.crit*100)}%`;syncMeta();$('dao-points').textContent=state.meta.dao;if($('max-floor-label'))$('max-floor-label').textContent='Kỷ lục T'+state.meta.maxFloor;for(const type of ['atk','hp']){const s=skillDef(type),lv=metaLv(type),cost=upgradeCost(type),btn=$('upgrade-'+type),lvEl=$('upgrade-'+type+'-lv');if(lvEl)lvEl.textContent=lv+'/'+s.max;if(btn){btn.textContent=lv>=s.max?'Tối đa':cost+' điểm';btn.disabled=lv>=s.max||state.meta.dao<cost||r.phase==='battle';}}const mod=floorModDef(r.floorMod),modTag=$('floor-mod-tag');if(modTag){modTag.hidden=!mod;if(mod){modTag.textContent='Thử thách: '+mod.name;modTag.title=mod.desc;}}$('rotate-btn').disabled=['battle','defeat','victory'].includes(r.phase);$('auto-pack-btn').disabled=['battle','defeat','victory'].includes(r.phase);$('realm-title').textContent=regionName(r);$('map-title').textContent='Bản đồ '+regionName(r);$('map-scale').textContent=regionName(r).toUpperCase()+' · ĐỊA ĐỒ CỔ';$('world-map').classList.toggle('inner-map',r.region===2);$('world-map').classList.toggle('abyss-map',r.region>=3);$('realm-subtitle').textContent=`Đang ở ${nodeLabel(r.currentNode)||'vùng đất vô danh'} · ${r.completed.length-1} địa điểm đã thám hiểm · ${difficulty(r).label}.`;}
+function renderStats(){const r=current(),s=stats();r.hp=Math.max(0,Math.min(r.hp,s.hpMax));$('journey-label').textContent=`Chuyến ${String(r.journey).padStart(2,'0')}`;$('gold-label').textContent=r.gold;$('map-hp-label').textContent=Math.ceil(r.hp)+' / '+s.hpMax;$('dao-label').textContent=state.meta.dao;const ascTag=(r.ascension||0)>0?` · ⚡TK${r.ascension}`:'';$('progress-label').textContent=(r.region<=4?`Hồi ${r.region}/4 · ${Math.max(0,r.completed.length-1)}/${routeLength(r)}`:`∞ T${r.region} · ${Math.max(0,r.completed.length-1)}/${routeLength(r)}`)+ascTag;$('sect-tag').textContent=r.sect;$('cultivator-sect').textContent=sectFor(r.sectId).title||r.sect;const cn=document.querySelector('.cultivator-name');if(cn)cn.textContent=r.sect;const face=document.querySelector('.cultivator-portrait img');const faceSrc=`Assets/mc/face/${sectFor(r.sectId).art}.webp`;if(face&&face.getAttribute('src')!==faceSrc)face.setAttribute('src',faceSrc);const ch=$('room-hero-chibi');const chSrc=`Assets/mc/MapSprites/mc-map-${String(sectFor(r.sectId).art).padStart(2,'0')}.webp`;if(ch&&ch.getAttribute('src')!==chSrc)ch.setAttribute('src',chSrc);$('rank-tag').textContent=RANKS[r.rank].name;$('hp-label').textContent=`${Math.max(0,Math.ceil(r.hp))} / ${s.hpMax}`;$('hp-bar').style.width=`${Math.max(0,Math.min(100,r.hp/s.hpMax*100))}%`;$('qi-label').textContent=r.phase==='battle'&&r.combat?`${r.combat.energy}/${r.combat.energyMax}`:s.qi;$('qi-bar').style.width=`${r.phase==='battle'&&r.combat?r.combat.energy/r.combat.energyMax*100:Math.min(100,s.qi*7)}%`;$('atk-stat').textContent=s.atk;$('def-stat').textContent=s.def;$('crit-stat').textContent=`${Math.round(s.crit*100)}%`;syncMeta();$('dao-points').textContent=state.meta.dao;if($('max-floor-label'))$('max-floor-label').textContent='Kỷ lục T'+state.meta.maxFloor;for(const type of ['atk','hp']){const s=skillDef(type),lv=metaLv(type),cost=upgradeCost(type),btn=$('upgrade-'+type),lvEl=$('upgrade-'+type+'-lv');if(lvEl)lvEl.textContent=lv+'/'+s.max;if(btn){btn.textContent=lv>=s.max?'Tối đa':cost+' điểm';btn.disabled=lv>=s.max||state.meta.dao<cost||r.phase==='battle';}}const mod=floorModDef(r.floorMod),modTag=$('floor-mod-tag');if(modTag){modTag.hidden=!mod;if(mod){modTag.textContent='Thử thách: '+mod.name;modTag.title=mod.desc;}}$('rotate-btn').disabled=['battle','defeat','victory'].includes(r.phase);$('auto-pack-btn').disabled=['battle','defeat','victory'].includes(r.phase);$('realm-title').textContent=regionName(r);$('map-title').textContent='Bản đồ '+regionName(r);$('map-scale').textContent=regionName(r).toUpperCase()+' · ĐỊA ĐỒ CỔ';$('world-map').classList.toggle('inner-map',r.region===2);$('world-map').classList.toggle('abyss-map',r.region>=3);$('realm-subtitle').textContent=`Đang ở ${nodeLabel(r.currentNode)||'vùng đất vô danh'} · ${r.completed.length-1} địa điểm đã thám hiểm · ${difficulty(r).label}.`;}
 function rankFor(n){return RANKS[current()?.rank||0].name;}
 function renderEnemyArt(enemy){const src=enemy.sprite||enemy.portrait;return src?`<img src="${src}" alt="${esc(enemy.name)}" draggable="false">`:`<div class="enemy-fallback">${enemy.art==='cultist'?'⚔':'♞'}</div>`;}
 function inspectRival(id){if(current().phase!=='rival'||current().rivalChoice!==id)return;const a=current().rivals.find(x=>x.id===id);if(!a)return;const st=rivalStats(a);showModal(a.name,`<div class="rival-profile"><img src="${rivalImage(a,'Portraits')}" alt=""><div><b>${'Trang bị'}</b><p>${esc(nodeLabel(a.node))} · ${a.alive?'Đang thám hiểm':'Đã bị loại'}</p><p>HP ${Math.ceil(a.hp)}/${st.hpMax} · Công ${st.atk} · Thủ ${st.def} · ${a.gold} đồng</p></div></div><p>${esc(a.last)}</p><h3>túi hành trang · ${a.items.length} món</h3>${miniBattleBag(a.items,7,6)}<p>${a.items.map(i=>esc(itemDef(i.id).name)).join(' · ')}</p>`,[{label:'Đóng'}]);}
@@ -2303,6 +2751,26 @@ function skillStrip(c){
   return '<span class="mini-cd '+(fired?'firing':wait?'no-qi':k.used?'used':'')+'"><img src="'+itemImage(k.id)+'" alt=""'+itemImageStyle(k.id)+'><b>'+esc(itemDef(k.id).name)+'</b><small>'+esc(status)+'</small></span>';
  }).join('');
 }
+function combatFloatMarkup(r,enemy){
+ const c=r.combat||{},total=enemy?r.battleDamageToEnemy:r.battleDamageToHero;if(!(total>0))return '';
+ const impacts=(c.last||[]).filter(v=>v.damage!==false&&(enemy?v.value>0&&!['heal','shield','qi'].includes(v.kind):v.value<0))
+  .map(v=>({n:Math.abs(v.value),kind:v.kind,crit:String(v.name||'').includes('Chí mạng')}));
+ const first=impacts.slice(0,2),sum=first.reduce((a,v)=>a+v.n,0);
+ if(sum>total||!first.length)return `<span class="damage-number ${enemy?'enemy-damage':'hero-damage'}">-${total}</span>`;
+ if(total>sum)first.push({n:total-sum,kind:'enemy',crit:impacts.slice(2).some(v=>v.crit)});
+ return `<div class="impact-numbers ${enemy?'impact-enemy':'impact-hero'}">${first.map((v,i)=>`<span class="impact-damage impact-${['fire','ice','lightning','poison','sword','beast','enemy'].includes(v.kind)?v.kind:'enemy'}${v.crit?' impact-crit':''}" style="--impact-i:${i}">−${v.n}</span>`).join('')}</div>`;
+}
+function battleImpactCue(r,c,fx){
+ if(c.feedback?.enemyBreak||c.feedback?.heroBreak)return 'guard_break';
+ if(r.battleCrit||c.feedback?.enemyCrit)return 'crit';
+ if(r.battleDamageToHero>0&&r.battleDamageToEnemy>0)return 'clash';
+ if(c.feedback?.block&&!r.battleDamageToHero)return 'guard_block';
+ if(r.battleDamageToHero>=18)return 'enemy_heavy';
+ if(r.battleDamageToHero>0)return r.enemyFx&&['fire','ice','lightning','poison'].includes(r.enemyFx)?r.enemyFx:'hit';
+ if(r.battleDamageToEnemy>0)return r.heroFx||'sword';
+ if(c.fired?.length)return ['heal','shield','qi','fire','ice','lightning','poison'].includes(fx)?fx:'cast';
+ return null;
+}
 function combatFeedback(c,enemy){
  const v=c.feedback||{},amount=enemy?v.enemyBlock:v.block;
  const tags=[];
@@ -2311,20 +2779,20 @@ function combatFeedback(c,enemy){
  if(!enemy&&v.heal)tags.push('<span class="regen">+'+v.heal+' HP</span>');
  return tags.length?'<div class="hit-notes">'+tags.join('')+'</div>':'';
 }
-function renderActivity(){const r=current(),host=$('activity-panel'),n=r.activeNode!==null?nodeById(r.activeNode):null;if(r.phase==='map'){const open=r.nodes.filter(availableNode).length;const pick=r.selectedNode!==undefined&&r.selectedNode!==null?nodeById(r.selectedNode):null;if(!pick){host.innerHTML=`<div class="activity-empty"><div class="activity-stamp">✺</div><div><span class="eyebrow">ĐƯỜNG QUA LÀNG</span><h2>Chọn nơi đặt chân tiếp theo</h2><p>${open?`Có ${open} lối đi đang mở. Chạm vào một địa điểm trên bản đồ để xem mức nguy hiểm và cơ hội.`:'Không còn lối đi khả dụng.'}</p></div></div>`;return;}const scene=NODE_SCENES[pick.id]??0;const threat=pick.type==='boss'?'CỰC CAO':pick.type==='elite'?'CAO':pick.type==='battle'?'TRUNG BÌNH':pick.type==='treasure'?'THẤP':pick.type==='merchant'?'AN TOÀN':pick.type==='rest'?'AN TOÀN':'KHÔNG RÕ';const reward=NODE_REWARDS[pick.type]||'Cơ hội chưa rõ';const scenePath=`Assets/Locations/Scenes/scene-${String(scene).padStart(2,'0')}.webp`;const enemy=isCombatNode(pick)?createEnemy(pick):null;const incoming=rivalApproach(pick);const art=enemy?enemy.portrait:pick.type==='merchant'?landScene(r):nodeVisual(pick);const forecast=r.mapForesight?`<p class="foresight-banner">👁 <b>Đã được chỉ đường:</b> ${enemy?`Đối thủ ${esc(enemy.name)} (${enemy.maxHp} HP) · Rơi ~${8+stageOf(pick)*3+(pick.type==='elite'?6:0)} đồng + 1 trang bị / bảo vật`:pick.type==='treasure'?'Rương cổ chứa 3 bảo vật chọn 1':pick.type==='merchant'?'Chợ phiên: có túi chuyên dụng & 4 trang bị':pick.type==='event'?'Kỳ ngộ dọc đường nhiều lựa chọn đánh đổi':'Suối hồi phục 32%+ máu tối đa'}</p>`:'';host.innerHTML=`<div class="map-preview"><div class="map-preview-art ${enemy?(enemy.human?'encounter-portrait encounter-sprite':'encounter-portrait'):pick.type==='merchant'?'':'location-illustration'}" style="background-image:url('${scenePath}')"><img src="${art}" alt="${esc(enemy?.name||encounterLabel(pick))}"><span>${esc(encounterLabel(pick))}</span></div><div class="map-preview-copy"><span class="eyebrow">ĐỊA ĐIỂM ĐƯỢC CHỌN · ${String(pick.id).padStart(2,'0')}</span><h2>${esc(pick.label)}</h2><p>${esc(enemy?enemy.desc:NODE_DESCRIPTIONS[pick.type]||'Một địa điểm chưa rõ lai lịch.')}</p>${enemy?`<div class="encounter-details"><b>Đối thủ tại địa điểm: ${esc(enemy.name)}</b><span>HP ${enemy.maxHp} · Công ${enemy.atk} · Thủ ${enemy.def}</span></div>`:''}<div class="preview-meta"><span>${esc(encounterLabel(pick))}</span><span>NGUY HIỂM: ${threat}</span><span>${pick.visited?'ĐÃ ĐẶT CHÂN':'CHƯA KHÁM PHÁ'}</span></div><p class="preview-reward"><b>CƠ HỘI DỰ KIẾN</b> · ${esc(reward)}</p>${forecast}<p class="route-ahead"><b>Đường tiếp theo:</b> ${edges().filter(([a])=>a===pick.id).map(([,id])=>esc(nodeLabel(id)+" · "+NODE_NAMES[nodeById(id).type])).join(" / ")||"Điểm cuối hành trình"}</p><div class="preview-actions"><button class="activity-btn" id="enter-node-btn">Tiến vào địa điểm →</button><span class="subtle-note">${open} lối đi đang mở · Có thể đổi lựa chọn trên bản đồ</span></div></div></div>`;$('enter-node-btn').addEventListener('click',()=>enterNode(pick.id));return;}
+function renderActivity(){const r=current(),host=$('activity-panel'),n=r.activeNode!==null?nodeById(r.activeNode):null;if(r.phase==='map'){host.innerHTML='';return;}if(DAILY_DATE&&dailyResult(r).finished){const res=dailyResult(r);host.innerHTML='<div class="activity-content"><h2>'+ (res.won?'Hoàn thành thử thách ngày':'Dừng bước')+'</h2><p>'+DAILY_DATE+' · '+res.cleared+'/4 hồi · '+res.steps+'/28 chặng</p>'+journeySummary(r)+'<div class="preview-actions"><button class="activity-btn" id="daily-submit-btn">Gửi kết quả / Xếp hạng</button><button class="activity-btn secondary" id="daily-exit-btn">Về hành trình thường</button></div></div>';$('daily-submit-btn').onclick=()=>$('online-btn').click();$('daily-exit-btn').onclick=dailyMenu;return;}
  if(r.phase==='rival'){if(n.type==='boss')r.phase='finalboss';else continueLocation(n);save();render();return;}
  if(r.phase==='claimed'){host.innerHTML=`<div class="activity-content"><span class="eyebrow">CƠ HỘI ĐÃ MẤT</span><h2>Rương đồ đã bị mở</h2><p>Ai đó đã lấy ${esc(itemDef(r.claims[n.id].item).name)} trước ngươi.</p><button class="activity-btn" id="claimed-leave">Tiếp tục hành trình</button></div>`;$('claimed-leave').onclick=completeNode;return;}
- if(r.phase==='prepare'){const e=r.enemy,s=stats();const ratio=r.hp/Math.max(1,s.hpMax);const bgUrl=new URL(locationScene(r,e),document.baseURI).href;host.innerHTML=`<div class="activity-content prep-showcase"><div class="prep-hero-banner" style="background-image:url('${bgUrl}')"><div class="prep-banner-shade"></div><img class="prep-hero-art" src="${e.sprite||e.portrait}" alt="${esc(e.name)}"><div class="prep-hero-copy"><span class="eyebrow">CHUẨN BỊ GIAO CHIẾN · ${esc(n.label.toUpperCase())}</span><h2>${esc(e.name)}</h2><div class="prep-enemy-badges"><span>${esc(e.kind)}</span><span>♥ HP ${e.maxHp}</span><span>⚔ Công ${e.atk}</span><span>🛡 Thủ ${e.def}</span></div><p>${esc(e.desc)}</p></div></div><div class="prep-stats"><span>Máu <b>${Math.ceil(r.hp)} / ${s.hpMax}</b></span><span>Trang bị chủ động <b>${r.items.filter(i=>ACTIVE[i.id]).length}</b></span><span>Chờ ghép đồ <b>${fusionLinks(r.items).length}</b></span></div>${enemyTraitBox(e)}${floorModDef(r.floorMod)?`<div class="floor-mod-banner"><b>Thử thách Hồi ${r.region}: ${esc(floorModDef(r.floorMod).name)}</b>${esc(floorModDef(r.floorMod).desc)}</div>`:''}${ratio<.4?'<p class="rival-forecast">Máu thấp! Cân nhắc bố trí thuốc hoặc khiên.</p>':''}${tactics(r)}${fusionPreview()}<div class="preview-actions prep-cta-row"><button class="activity-btn prep-fight-cta" id="prepare-fight">⚔ Khai chiến ngay</button></div></div>`;$('prepare-fight').onclick=launchBattle;return;}
+ if(r.phase==='prepare'){const e=r.enemy,s=stats();const ratio=r.hp/Math.max(1,s.hpMax);const bgUrl=new URL(locationScene(r,e),document.baseURI).href;host.innerHTML=`<div class="activity-content prep-showcase"><div class="prep-hero-banner" style="background-image:url('${bgUrl}')"><div class="prep-banner-shade"></div><img class="prep-hero-art" src="${e.sprite||e.portrait}" alt="${esc(e.name)}"><div class="prep-hero-copy"><span class="eyebrow">CHUẨN BỊ GIAO CHIẾN · ${esc(n.label.toUpperCase())}</span><h2>${esc(e.name)}</h2><div class="prep-enemy-badges"><span>${esc(e.kind)}</span><span>♥ HP ${e.maxHp}</span><span>⚔ Công ${e.atk}</span><span>🛡 Thủ ${e.def}</span></div><p>${esc(e.desc)}</p></div></div>${enemyTraitBox(e)}${floorModDef(r.floorMod)?`<div class="floor-mod-banner"><b>Thử thách Hồi ${r.region}: ${esc(floorModDef(r.floorMod).name)}</b>${esc(floorModDef(r.floorMod).desc)}</div>`:''}${ratio<.4?'<p class="rival-forecast">Máu thấp! Cân nhắc bố trí thuốc hoặc khiên.</p>':''}${tactics(r)}${fusionPreview()}<div class="preview-actions prep-cta-row"><button class="activity-btn prep-fight-cta" id="prepare-fight">⚔ Khai chiến ngay</button></div></div>`;$('prepare-fight').onclick=launchBattle;return;}
  if(r.phase==='finalboss'){const e=createEnemy(n);const bgUrl=new URL(locationScene(r,e),document.baseURI).href;host.innerHTML=`<div class="activity-content prep-showcase"><div class="prep-hero-banner boss-banner" style="background-image:url('${bgUrl}')"><div class="prep-banner-shade"></div><img class="prep-hero-art" src="${e.sprite||e.portrait}" alt="${esc(e.name)}"><div class="prep-hero-copy"><span class="eyebrow">ĐÀI GIAO ĐẤU · YÊU VƯƠNG</span><h2>${esc(e.name)}</h2><div class="prep-enemy-badges"><span>${esc(e.kind)}</span><span>♥ HP ${e.maxHp}</span><span>⚔ Công ${e.atk}</span><span>🛡 Thủ ${e.def}</span></div><p>${esc(e.desc)}</p></div></div>${renderBossDialogue(r,e)}${enemyTraitBox(e)}${tactics(r)}${fusionPreview()}<div class="preview-actions prep-cta-row"><button class="activity-btn prep-fight-cta" id="final-boss">⚔ Khai chiến Yêu Vương</button></div></div>`;$('final-boss').onclick=()=>{if(state.pending){toast('Hãy đặt hoặc hủy vật phẩm đang cầm.');return;}launchBattle();};return;}
  if(r.phase==='battle'){const e=r.enemy,s=stats(),c=r.combat||{},heroHpPct=Math.max(0,Math.min(100,r.hp/s.hpMax*100)),enemyHpPct=Math.max(0,Math.min(100,e.hp/e.maxHp*100));const action=r.battleAction||'idle';const actionLabel=r.battleDamageToEnemy>0&&r.battleDamageToHero>0?'HAI BÊN GIAO PHONG':action==='hero-attack'?'XUẤT CHIÊU':action==='enemy-attack'?'ĐỐI THỦ PHẢN KÍCH':'GIAO CHIẾN';const hitEnemy=r.battleDamageToEnemy>0,hitHero=r.battleDamageToHero>0;const heroSkills=skillStrip(c),buffPills=combatTags(c,false),eBuffPills=combatTags(c,true);
  const prevStrip=host.querySelector('.fs-skills-strip'),scroll=prevStrip?.scrollLeft||0;
- const disSet=new Set((c.skills||[]).filter(sk=>(sk.disabledUntil||0)>(c.t||0)).map(sk=>sk.uid));const maxY=surgeRow(c,bagH());const slwSet=e.tactic==='thuong_luong'?new Set(r.items.filter(it=>shapeOf(it).some(([,dy])=>it.y+dy===maxY)).map(it=>it.uid)):new Set();const leftBagOverlay=`<div class="arena-bag-float arena-bag-left"><div class="arena-bag-head"><span>🎒 ${esc(current().sect)}</span><small>${r.items.length} món</small></div>${miniBattleBag(r.items,bagW(),bagH(),c.fired||[],{disabled:disSet,slowed:slwSet})}</div>`;const rightBagOverlay=e.items?`<div class="arena-bag-float arena-bag-right"><div class="arena-bag-head"><span>🎒 ${esc(e.name)}</span><small>${e.items.length} món · Khí ${c.rivalEnergy||0}/12</small></div>${miniBattleBag(e.items,e.bagW||7,e.bagH||6,c.rivalFired||[])}</div>`:`<div class="arena-bag-float arena-bag-right arena-boss-info"><div class="arena-bag-head"><span>${e.boss?'👑 YÊU VƯƠNG':'⚔ YÊU THÚ'}</span><small>${esc(e.kind)}</small></div><div class="arena-boss-mini"><img src="${e.portrait||e.sprite}" alt=""><div><b>${esc(e.name)}</b><p>${esc(e.desc)}</p></div></div>${enemyTraitBox(e)}</div>`;host.innerHTML=`<div class="fs-battle-wrap"><div class="combat-stage fs-combat-stage ${e.boss?'boss-stage':''} ${r.battleShake?'stage-shake':''} action-${action} ${hitEnemy?'hero-strike':''} ${hitHero?'enemy-strike':''} fx-${r.battleFx||'qi'} hero-fx-${r.heroFx||'none'} enemy-fx-${r.enemyFx||'none'}" style="--battle-duration:${1/state.battleSpeed};--arena-bg:url('${new URL(locationScene(r,e),document.baseURI).href}')"><div class="stage-shade"></div>${hitEnemy?`<div class="flying-strike fly-right fly-${r.heroFx||'sword'}"></div>`:''}${hitHero?`<div class="flying-strike fly-left fly-${r.enemyFx||'enemy'}"></div>`:''}<div class="arena-top-grid">${leftBagOverlay}<div class="arena-center-ctrls"><div class="fs-battle-ctrls"><span class="fs-time-pill">⏳ ${r.round}s</span><button class="fs-ctrl-btn ${state.battlePaused?'is-paused':''}" id="battle-pause-btn" title="Tạm dừng / Tiếp tục (Space)">${state.battlePaused?'▶':'⏸'}</button><button class="fs-ctrl-btn" id="battle-speed-btn" title="Đổi tốc độ (S)">×${state.battleSpeed}</button><button class="fs-ctrl-btn" id="battle-open-log-btn">📜 Nhật ký (${r.log.length})</button></div>${enemyIntentBanner(r)}</div>${rightBagOverlay}</div><div class="combatant hero-combatant ${r.hp<=0?'is-fallen':''} ${hitEnemy?'is-attacking':''} ${hitHero?'is-hit':''}"><div class="unit-aura ${c.shield?'has-shield':''}"></div><div class="target-fx hero-target-fx"></div><img class="unit-sprite hero-sprite" src="Assets/mc/MapSprites/mc-map-${String(sectFor(current().sectId).art).padStart(2,'0')}.webp" alt="Nhân vật của bạn" draggable="false"><div class="unit-shadow"></div>${combatFeedback(c,false)}${hitHero?`<span class="damage-number hero-damage ${c.feedback?.enemyCrit?'crit-damage':''}">${c.feedback?.enemyCrit?'Chí mạng ':''}-${r.battleDamageToHero}</span>`:''}</div><div class="combat-center"><div class="versus-seal">VS</div>${r.potionFlash&&Date.now()-r.potionFlash.at<1400?`<div class="potion-flash-banner" style="--pot:${r.potionFlash.color}">${esc(r.potionFlash.text)}</div>`:''}<div class="action-caption" id="battle-action-caption">${esc(r.battleText||actionLabel)}</div><div class="combat-slash"></div><div class="combat-impact"></div><div class="spell-fx"></div></div><div class="combatant enemy-combatant ${e.hp<=0?'is-fallen':''} ${hitHero?'is-attacking':''} ${hitEnemy?'is-hit':''}"><div class="unit-aura enemy-aura ${c.enemyShield?'has-shield':''}"></div><div class="target-fx enemy-target-fx"></div><img class="unit-sprite enemy-sprite" src="${e.sprite||e.portrait}" alt="${esc(e.name)}" draggable="false"><div class="unit-shadow"></div>${combatFeedback(c,true)}${hitEnemy?`<span class="damage-number enemy-damage ${r.battleCrit?'crit-damage':''}">${r.battleCrit?'Chí mạng ':''}-${r.battleDamageToEnemy}</span>`:''}</div><div class="combat-hud"><div class="combat-hp-card hero-hp-card"><div class="combat-hp-head"><b>${esc(current().sect)}</b><span>${Math.ceil(r.hp)} / ${s.hpMax}</span></div><div class="combat-hp-track"><i style="width:${heroHpPct}%"></i></div><small>CÔNG ${s.atk} · THỦ ${s.def} · KHÍ ${c.energy||0}/${c.energyMax||12}</small>${buffPills?`<div class="hud-tag-row">${buffPills}</div>`:''}</div><div class="combat-hud-mid"><span>⚔</span><small>${r.round}s</small></div><div class="combat-hp-card enemy-hp-card"><div class="combat-hp-head"><b>${esc(e.name)}</b><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div><div class="combat-hp-track enemy-track"><i style="width:${enemyHpPct}%"></i></div><small>CÔNG ${e.atk} · THỦ ${e.def}${e.items?' · KHÍ '+(c.rivalEnergy||0)+'/12':''}</small>${eBuffPills?`<div class="hud-tag-row">${eBuffPills}</div>`:''}</div></div></div><div class="fs-battle-footer">${renderPotionBelt(r)}<div class="fs-skills-strip">${heroSkills||'<span class="subtle-note">Đang đánh đòn cơ bản</span>'}</div></div></div>`;host.querySelector('.fs-skills-strip').scrollLeft=scroll;host.querySelectorAll('[data-use-potion]').forEach(b=>b.onclick=()=>usePotion(Number(b.dataset.usePotion)));if($('battle-pause-btn'))$('battle-pause-btn').addEventListener('click',toggleBattlePause);$('battle-speed-btn').addEventListener('click',toggleBattleSpeed);$('battle-open-log-btn').addEventListener('click',()=>showModal('Diễn biến trận đấu',`<div class="combat-log" style="max-height:55vh">${r.log.map(x=>`<div class="${x.type}">${esc(x.msg)}</div>`).join('')||'<p>Chưa có ghi chép.</p>'}</div>`,[{label:'Đóng'}]));return;}
+ const disSet=new Set((c.skills||[]).filter(sk=>(sk.disabledUntil||0)>(c.t||0)).map(sk=>sk.uid));const maxY=surgeRow(c,bagH());const slwSet=e.tactic==='thuong_luong'?new Set(r.items.filter(it=>shapeOf(it).some(([,dy])=>it.y+dy===maxY)).map(it=>it.uid)):new Set();const leftBagOverlay=`<div class="arena-bag-float arena-bag-left"><div class="arena-bag-head"><span>🎒 ${esc(current().sect)}</span><small>${r.items.length} món</small></div>${miniBattleBag(r.items,bagW(),bagH(),c.fired||[],{disabled:disSet,slowed:slwSet})}</div>`;const rightBagOverlay=e.items?`<div class="arena-bag-float arena-bag-right"><div class="arena-bag-head"><span>🎒 ${esc(e.name)}</span><small>${e.items.length} món · Khí ${c.rivalEnergy||0}/12</small></div>${miniBattleBag(e.items,e.bagW||7,e.bagH||6,c.rivalFired||[])}</div>`:`<div class="arena-bag-float arena-bag-right arena-boss-info"><div class="arena-bag-head"><span>${e.boss?'👑 YÊU VƯƠNG':'⚔ YÊU THÚ'}</span><small>${esc(e.kind)}</small></div><div class="arena-boss-mini"><img src="${e.portrait||e.sprite}" alt=""><div><b>${esc(e.name)}</b><p>${esc(e.desc)}</p></div></div>${enemyTraitBox(e)}</div>`;host.innerHTML=`<div class="fs-battle-wrap"><div class="combat-stage fs-combat-stage ${e.boss?'boss-stage':''} ${r.battleShake?'stage-shake':''} action-${action} ${hitEnemy?'hero-strike':''} ${hitHero?'enemy-strike':''} fx-${r.battleFx||'qi'} hero-fx-${r.heroFx||'none'} enemy-fx-${r.enemyFx||'none'}" style="--battle-duration:${1/state.battleSpeed};--arena-bg:url('${new URL(locationScene(r,e),document.baseURI).href}')"><div class="stage-shade"></div>${c.feedback?.heroBreak?'<i class="guard-shatter shatter-hero"></i>':''}${c.feedback?.enemyBreak?'<i class="guard-shatter shatter-enemy"></i>':''}${hitEnemy?`<div class="flying-strike fly-right fly-${r.heroFx||'sword'}"></div>`:''}${hitHero?`<div class="flying-strike fly-left fly-${r.enemyFx||'enemy'}"></div>`:''}<div class="arena-top-grid">${leftBagOverlay}<div class="arena-center-ctrls"><div class="fs-battle-ctrls"><span class="fs-time-pill">⏳ ${r.round}s</span><button class="fs-ctrl-btn ${state.battlePaused?'is-paused':''}" id="battle-pause-btn" title="Tạm dừng / Tiếp tục (Space)">${state.battlePaused?'▶':'⏸'}</button><button class="fs-ctrl-btn" id="battle-speed-btn" title="Đổi tốc độ (S)">×${state.battleSpeed}</button><button class="fs-ctrl-btn" id="battle-open-log-btn">📜 Nhật ký (${r.log.length})</button></div>${enemyIntentBanner(r)}</div>${rightBagOverlay}</div><div class="combatant hero-combatant ${r.hp<=0?'is-fallen':''} ${hitEnemy?'is-attacking':''} ${hitHero?'is-hit':''}"><div class="unit-aura ${c.shield?'has-shield':''}"></div><div class="target-fx hero-target-fx"></div><img class="unit-sprite hero-sprite" src="Assets/mc/MapSprites/mc-map-${String(sectFor(current().sectId).art).padStart(2,'0')}.webp" alt="Nhân vật của bạn" draggable="false"><div class="unit-shadow"></div>${combatFeedback(c,false)}${combatFloatMarkup(r,false)}</div><div class="combat-center"><div class="versus-seal">VS</div>${r.potionFlash&&Date.now()-r.potionFlash.at<1400?`<div class="potion-flash-banner" style="--pot:${r.potionFlash.color}">${esc(r.potionFlash.text)}</div>`:''}<div class="action-caption" id="battle-action-caption">${esc(r.battleText||actionLabel)}</div><div class="combat-slash"></div><div class="combat-impact"></div><div class="spell-fx"></div></div><div class="combatant enemy-combatant ${e.hp<=0?'is-fallen':''} ${hitHero?'is-attacking':''} ${hitEnemy?'is-hit':''}"><div class="unit-aura enemy-aura ${c.enemyShield?'has-shield':''}"></div><div class="target-fx enemy-target-fx"></div><img class="unit-sprite enemy-sprite" src="${e.sprite||e.portrait}" alt="${esc(e.name)}" draggable="false"><div class="unit-shadow"></div>${combatFeedback(c,true)}${combatFloatMarkup(r,true)}</div><div class="combat-hud"><div class="combat-hp-card hero-hp-card"><div class="combat-hp-head"><b>${esc(current().sect)}</b><span>${Math.ceil(r.hp)} / ${s.hpMax}</span></div><div class="combat-hp-track"><i style="width:${heroHpPct}%"></i></div><small>CÔNG ${s.atk} · THỦ ${s.def} · KHÍ ${c.energy||0}/${c.energyMax||12}</small>${buffPills?`<div class="hud-tag-row">${buffPills}</div>`:''}</div><div class="combat-hud-mid"><span>⚔</span><small>${r.round}s</small></div><div class="combat-hp-card enemy-hp-card"><div class="combat-hp-head"><b>${esc(e.name)}</b><span>${Math.ceil(e.hp)} / ${e.maxHp}</span></div><div class="combat-hp-track enemy-track"><i style="width:${enemyHpPct}%"></i></div><small>CÔNG ${e.atk} · THỦ ${e.def}${e.items?' · KHÍ '+(c.rivalEnergy||0)+'/12':''}</small>${eBuffPills?`<div class="hud-tag-row">${eBuffPills}</div>`:''}</div></div></div><div class="fs-battle-footer">${renderPotionBelt(r)}<div class="fs-skills-strip">${heroSkills||'<span class="subtle-note">Đang đánh đòn cơ bản</span>'}</div></div></div>`;host.querySelector('.fs-skills-strip').scrollLeft=scroll;host.querySelectorAll('[data-use-potion]').forEach(b=>b.onclick=()=>usePotion(Number(b.dataset.usePotion)));if($('battle-pause-btn'))$('battle-pause-btn').addEventListener('click',toggleBattlePause);$('battle-speed-btn').addEventListener('click',toggleBattleSpeed);$('battle-open-log-btn').addEventListener('click',()=>showModal('Diễn biến trận đấu',`<div class="combat-log" style="max-height:55vh">${r.log.map(x=>`<div class="${x.type}">${esc(x.msg)}</div>`).join('')||'<p>Chưa có ghi chép.</p>'}</div>`,[{label:'Đóng'}]));return;}
  if(r.phase==='reward'||r.phase==='treasure'){const isTreasure=r.phase==='treasure';host.innerHTML=`<div class="activity-content"><div class="activity-title-row"><div><span class="eyebrow">${isTreasure?'RƯƠNG CỔ':'CHIẾN LỢI PHẨM'}</span><h2>${isTreasure?'Chọn một bảo vật':'Chọn một cơ hội'}</h2></div><span class="location-type">CHỌN 1 PHẦN THƯỞNG</span></div>${!isTreasure&&r.lastFused?.length?`<div class="fused-banner"><b>✦ Tự động ghép đồ sau trận!</b>${esc(r.lastFused.join(' · '))}</div>`:''}${r.eliteRelicDrop?giftMenu(r):''}<div class="reward-row">${r.rewardOptions.map(id=>rewardCard(id,isTreasure?'data-treasure':'data-reward')).join('')}</div>${!r.eliteRelicDrop?giftMenu(r):''}<div class="preview-actions" style="margin-top:10px">${(r.rerollsLeft||0)>0?`<button class="activity-btn secondary" id="reroll-reward">Đổi vận (${r.rerollsLeft})</button>`:''}${!isTreasure&&r.combat?.totals?`<button class="activity-btn secondary" id="open-combat-report-btn">📊 Chiến báo trận</button>`:''}<button class="activity-btn secondary" id="skip-reward">Bỏ qua vật phẩm</button></div></div>`;host.querySelectorAll('[data-gift]').forEach(b=>b.onclick=()=>takeGift(b.dataset.gift));if($('skip-elite-relic'))$('skip-elite-relic').onclick=skipEliteRelic;$('skip-reward').addEventListener('click',()=>{if(state.pending&&['reward','treasure'].includes(state.pendingSource?.type)){state.pending=null;state.pendingSource=null;}if(state.pending){toast('Hủy vật phẩm đang cầm trước.');return;}resolveReward();});if($('reroll-reward'))$('reroll-reward').onclick=rerollRewards;if($('open-combat-report-btn'))$('open-combat-report-btn').onclick=()=>showModal('Chiến báo trang bị',combatSummary(r),[{label:'Đóng'}]);host.querySelectorAll('[data-reward],[data-treasure]').forEach(btn=>btn.addEventListener('click',()=>isTreasure?pickTreasure(btn.dataset.treasure):pickReward(btn.dataset.reward)));return;}
  if(r.phase==='merchant'){const healCost=shopServiceCost('heal'),refCost=shopServiceCost('refresh'),cleanseCost=shopServiceCost('cleanse'),curseCnt=cursesInBag(r).length;host.innerHTML=`<div class="activity-content"><div class="activity-title-row"><div><span class="eyebrow">CHỢ PHIÊN</span><h2>Quầy hàng bên đường</h2></div><span class="location-type">${r.gold} ĐỒNG</span></div>${capacity(r)<54?`<div class="pocket-stall"><strong>Quầy túi</strong> · ${capacity(r)}/54 ô<small>${state.pending?'Đặt hoặc hủy món đang cầm trước.':'Mỗi túi bán một lần. Đổi hàng chỉ thay vật phẩm.'}</small>${frameRack(r)}</div>`:''}<div class="market-section-head"><h3>Trang bị</h3><span>${r.shop.filter(Boolean).length} món còn bán</span></div><div class="shop-row">${r.shop.map((o,i)=>o?shopCard(o,i):'').join('')||'<p class="subcopy">Đã hết hàng. Bạn có thể đổi hàng hoặc rời chợ.</p>'}</div><div class="shop-services"><button class="activity-btn secondary" id="shop-expand" ${bagOffer().disabled?"disabled":""}>${bagOffer().label}</button><button class="activity-btn secondary" id="shop-heal" ${r.shopHealed||r.gold<healCost||r.hp>=stats().hpMax||state.pending?'disabled':''}>${r.shopHealed?'Đã mua thuốc':'Hồi 30% HP · '+healCost+' đồng'}</button><button class="activity-btn secondary" id="shop-refresh" ${r.shopRefreshed||r.gold<refCost||state.pending?'disabled':''}>${r.shopRefreshed?'Đã đổi hàng':'Đổi hàng · '+refCost+' đồng'}</button>${curseCnt?`<button class="activity-btn secondary shop-cleanse-btn" id="shop-cleanse" ${r.gold<cleanseCost||state.pending?'disabled':''}>✦ Giải Nguyền (${curseCnt}) · ${cleanseCost} đồng</button>`:''}${(()=>{const pot=shopPotionOffer(r),pc=Math.max(4,pot.price-metaLv('shop')),full=(r.potions||[]).length>=3;return `<button class="activity-btn secondary shop-potion-btn" id="shop-potion" ${r.shopPotionBought||full||r.gold<pc||state.pending?'disabled':''} title="${esc(pot.desc)}">${r.shopPotionBought?'Đã mua Thuốc':full?'Thuốc đầy (3/3)':pot.icon+' '+pot.name+' · '+pc+' đồng'}</button>`;})()}<button class="activity-btn secondary shop-reforge-btn" id="shop-reforge" ${r.shopReforged||r.gold<shopServiceCost('reforge')||!shopReforgeCandidates(r).length||state.pending?'disabled':''}>${r.shopReforged?'Đã Đúc lại':'⚒ Đúc lại đồ · '+shopServiceCost('reforge')+' đồng'}</button><button class="activity-btn secondary shop-enchant-btn" id="shop-enchant" ${r.shopEnchanted||r.gold<shopServiceCost('enchant')||!shopEnchantCandidates(r).length||state.pending?'disabled':''}>${r.shopEnchanted?'Đã Khắc Ấn':'✦ Khắc Ấn · '+shopServiceCost('enchant')+' đồng'}</button></div><div style="margin-top:10px"><button class="activity-btn" id="leave-shop">Rời chợ →</button></div></div>`;host.querySelectorAll('[data-shop]').forEach(b=>b.addEventListener('click',()=>buyShop(Number(b.dataset.shop))));host.querySelectorAll('[data-frame]').forEach(b=>b.onclick=()=>expandBag(Number(b.dataset.frame)));$('shop-expand').onclick=expandBag;$('leave-shop').addEventListener('click',leaveMerchant);$('shop-heal').onclick=()=>shopService('heal');$('shop-refresh').onclick=()=>shopService('refresh');if($('shop-cleanse'))$('shop-cleanse').onclick=()=>shopService('cleanse');if($('shop-potion'))$('shop-potion').onclick=()=>shopService('potion');if($('shop-reforge'))$('shop-reforge').onclick=openShopReforgeModal;if($('shop-enchant'))$('shop-enchant').onclick=openShopEnchantModal;return;}
- if(r.phase==='event'){const e=r.event;host.innerHTML=`<div class="activity-content"><div class="activity-title-row"><div><span class="eyebrow">CHUYỆN DỌC ĐƯỜNG</span><h2>${esc(e.title)}</h2></div><span class="location-type"> ${e.npcId!==undefined?'NGƯỜI GIÚP ĐỠ':'CHUYỆN BÊN ĐƯỜNG'}</span></div><div class="event-layout"><div class="event-art ${e.npcId!==undefined?'npc-visit':''}" ${e.npcId!==undefined?`style="--visit-land:url('${new URL(landScene(r),document.baseURI).href}')"`:''}><img src="${e.npcId!==undefined?rivalImage({id:e.npcId}):'Assets/events/'+String(e.art??0).padStart(2,'0')+'.webp'}" alt="${esc(e.title)}"><div><p class="subcopy">${esc(e.desc)}</p>${e.npcId!==undefined&&!heroOpen(SECTS.findIndex(h=>h.id===e.hero))?`<small class="npc-unlock">Gặp gỡ này sẽ mở khóa ${esc(sectFor(e.hero).name)}</small>`:''}</div></div><div class="choice-row">${e.choices.map((c,i)=>`<button class="choice-card" data-event="${i}" ${state.pending||eventChoiceBlocked(r,c)?'disabled':''}><span class="choice-symbol">${i+1}</span><span><b>${esc(c.title)}</b><small>${esc(c.desc)}</small>${eventChoiceBlocked(r,c)?`<small class="choice-blocked">${esc(eventChoiceBlocked(r,c))}</small>`:''}</span></button>`).join('')}</div></div></div>`;host.querySelectorAll('[data-event]').forEach(b=>b.addEventListener('click',()=>chooseEvent(Number(b.dataset.event))));return;}
- if(r.phase==='rest'){const canUp=upgradableBagItems(r).length>0,curseCnt=cursesInBag(r).length;host.innerHTML=`<div class="activity-content"><div class="activity-title-row"><div><span class="eyebrow">SUỐI TĨNH DƯỠNG · LỬA TRẠI</span><h2>Suối Ngọc & Lò Rèn</h2></div><span class="location-type">CHỌN 1 HÀNH ĐỘNG</span></div><div class="choice-row"><button class="choice-card" data-rest="heal"><span class="choice-symbol">≈</span><span><b>Nghỉ bên suối</b><small>Hồi ${35+8*metaLv('rested')}% máu tối đa, miễn phí.</small></span></button><button class="choice-card rest-smith-card" data-rest="upgrade" ${canUp?'':'disabled'}><span class="choice-symbol">⚒</span><span><b>Rèn nâng cấp (+1)</b><small>${canUp?'Chọn 1 trang bị trong túi tôi luyện lên +1 vĩnh viễn (+25% sát thương/khiên/hồi máu hoặc −1s hồi chiêu).':'Tất cả trang bị trong túi đều đã đạt +1.'}</small></span></button>${curseCnt?`<button class="choice-card rest-cleanse-card" data-rest="cleanse"><span class="choice-symbol">✧</span><span><b>Giải Nguyền (${curseCnt})</b><small>Thanh tẩy miễn phí 1 Vật Nguyền khỏi túi hành trang.</small></span></button>`:''}<button class="choice-card" data-rest="stone" ${r.gold<6?'disabled':''}><span class="choice-symbol">◆</span><span><b>Mua thuốc bổ</b><small>Mất 6 đồng, hồi 20 máu và nhận +1 kinh nghiệm thêm.</small></span></button></div></div>`;host.querySelectorAll('[data-rest]').forEach(b=>b.addEventListener('click',()=>restChoice(b.dataset.rest)));return;}
+ if(r.phase==='event'){const e=r.event;host.innerHTML=`<div class="activity-content"><div class="activity-title-row"><div><span class="eyebrow">CHUYỆN DỌC ĐƯỜNG</span><h2>${esc(e.title)}</h2></div><span class="location-type"> ${e.npcId!==undefined?'NGƯỜI GIÚP ĐỠ':'CHUYỆN BÊN ĐƯỜNG'}</span></div><div class="event-layout"><div class="event-art ${e.npcId!==undefined?'npc-visit':''}" ${e.npcId!==undefined?`style="--visit-land:url('${new URL(landScene(r),document.baseURI).href}')"`:''}><img src="${e.npcId!==undefined?rivalImage({id:e.npcId}):'Assets/events/'+String(e.art??0).padStart(2,'0')+'.webp'}" alt="${esc(e.title)}"><div><p class="subcopy">${esc(e.desc)}</p>${e.npcId!==undefined&&npcTasks(r)[e.npcId]?npcTasksMarkup(r,true,e.npcId):''}${e.npcId!==undefined&&!heroOpen(SECTS.findIndex(h=>h.id===e.hero))?`<small class="npc-unlock">Gặp gỡ này sẽ mở khóa ${esc(sectFor(e.hero).name)}</small>`:''}</div></div><div class="choice-row">${e.choices.map((c,i)=>`<button class="choice-card" data-event="${i}" ${state.pending||eventChoiceBlocked(r,c)?'disabled':''}><span class="choice-symbol">${i+1}</span><span><b>${esc(c.title)}</b><small>${esc(c.desc)}</small>${eventChoiceBlocked(r,c)?`<small class="choice-blocked">${esc(eventChoiceBlocked(r,c))}</small>`:''}</span></button>`).join('')}</div></div></div>`;host.querySelectorAll('[data-event]').forEach(b=>b.addEventListener('click',()=>chooseEvent(Number(b.dataset.event))));return;}
+ if(r.phase==='rest'){const canUp=upgradableBagItems(r).length>0,curseCnt=cursesInBag(r).length;host.innerHTML=`<div class="activity-content rest-showcase"><div class="rest-landscape" style="background-image:url('${landScene(r)}')"><div><span>${esc(n?.label||'Trạm nghỉ')}</span><b>Máu ${Math.ceil(r.hp)}/${stats().hpMax}</b></div></div><div class="activity-title-row"><div><span class="eyebrow">SUỐI TĨNH DƯỠNG · LỬA TRẠI</span><h2>Suối Ngọc & Lò Rèn</h2></div><span class="location-type">CHỌN 1 HÀNH ĐỘNG</span></div><div class="choice-row"><button class="choice-card" data-rest="heal"><span class="choice-symbol">≈</span><span><b>Nghỉ bên suối</b><small>Hồi ${35+8*metaLv('rested')}% máu tối đa, miễn phí.</small></span></button><button class="choice-card rest-smith-card" data-rest="upgrade" ${canUp?'':'disabled'}><span class="choice-symbol">⚒</span><span><b>Rèn nâng cấp (+1)</b><small>${canUp?'Chọn 1 trang bị trong túi tôi luyện lên +1 vĩnh viễn (+25% sát thương/khiên/hồi máu hoặc −1s hồi chiêu).':'Tất cả trang bị trong túi đều đã đạt +1.'}</small></span></button>${curseCnt?`<button class="choice-card rest-cleanse-card" data-rest="cleanse"><span class="choice-symbol">✧</span><span><b>Giải Nguyền (${curseCnt})</b><small>Thanh tẩy miễn phí 1 Vật Nguyền khỏi túi hành trang.</small></span></button>`:''}<button class="choice-card" data-rest="stone" ${r.gold<6?'disabled':''}><span class="choice-symbol">◆</span><span><b>Mua thuốc bổ</b><small>Mất 6 đồng, hồi 20 máu và nhận +1 kinh nghiệm thêm.</small></span></button></div></div>`;host.querySelectorAll('[data-rest]').forEach(b=>b.addEventListener('click',()=>restChoice(b.dataset.rest)));return;}
  if(r.phase==='defeat'){host.innerHTML=`<div class="activity-content"><div class="activity-title-row"><div><span class="eyebrow">HÀNH TRÌNH KẾT THÚC · TẦNG ${r.region}</span><h2>Dừng bước</h2></div><span class="location-type">+${r.lastEarned??2} ĐIỂM TÀI</span></div><p class="subcopy">Ngươi đã dừng bước tại ${esc(n?.label||'vùng đất lạ')} (Hồi ${r.region} · Kỷ lục: Tầng ${state.meta.maxFloor}). Vào Sân võ mua kỹ năng mới rồi tiếp tục leo tháp!</p>${journeySummary(r)}<div class="preview-actions"><button class="activity-btn" id="defeat-skills-btn">Vào Sân võ (${state.meta.dao} điểm)</button>${r.combat?.totals?`<button class="activity-btn secondary" id="open-combat-report-btn">📊 Chiến báo trận</button>`:''}<button class="activity-btn secondary" id="restart-btn">Leo lại chuyến mới</button></div></div>`;$('defeat-skills-btn').addEventListener('click',openSkillTree);$('restart-btn').addEventListener('click',()=>newRun(true));if($('open-combat-report-btn'))$('open-combat-report-btn').onclick=()=>showModal('Chiến báo trang bị',combatSummary(r),[{label:'Đóng'}]);return;}
- if(r.phase==='victory'){const nextFloor=r.region+1,healPct=Math.round(Math.min(.95,.5+metaLv('floor_heal')*.15)*100);const isGrand=r.region===4,isEndless=r.region>=5;const nextLand=ACT_LAND_NAMES[nextFloor-1]||'Vô Tận';const actStrip=`<div class="act-progress-strip">${ACT_LAND_NAMES.map((nm,i)=>`<span class="act-pill ${i+1<=r.region?'cleared':i+1===nextFloor?'next':''}">${i+1<=r.region?'✓ ':''}Hồi ${i+1} · ${nm}</span>`).join('')}</div>`;const eyebrow=isGrand?'🏆 HOÀN THÀNH CHIẾN DỊCH 4 VÙNG ĐẤT':isEndless?`CHẾ ĐỘ VÔ TẬN · TẦNG ${r.region}`:`VƯỢT ẢI HỒI ${r.region} / 4`;const headline=isGrand?'BỐN DẤU THIÊNG HỘI TỤ!':`Đã chinh phục ${esc(regionName(r))}!`;const nextBtnLabel=isGrand?'Tiến vào Chế Độ Vô Tận (Tầng 5 → ∞) →':isEndless?`Tiến lên Tầng ${nextFloor} (Vô Tận) →`:`Tiến tới Hồi ${nextFloor}/4 · ${nextLand} →`;host.innerHTML=`<div class="activity-content">${actStrip}<div class="activity-title-row"><div><span class="eyebrow">${eyebrow}</span><h2>${headline}</h2></div><span class="location-type">+${r.lastEarned??12} ĐIỂM TÀI</span></div><p class="subcopy">${isGrand?'Chúc mừng! Bạn đã chinh phục trọn vẹn cả 4 Vùng đất đất Việt và nhận thêm +40 Điểm tài thưởng Phá đảo. Bạn có thể dừng vinh quang hoặc tiếp tục thử sức ở Chế Độ Vô Tận!':`Ngươi đã hạ gục trùm Hồi ${r.region}. +${r.lastEarned??12} Điểm tài đã được lưu giữ${r.firstClearBonus?' (gồm +'+r.firstClearBonus+' thưởng phá kỷ lục)':''}.`}</p>${r.region<=4?storyChapter(r,true)+storyProgress(r):''}${isGrand?renderHeroEpilogue(r):''}${r.lastFused?.length?`<div class="fused-banner"><b>✦ Tự động ghép đồ sau trận!</b>${esc(r.lastFused.join(' · '))}</div>`:''}${journeySummary(r)}<div class="preview-actions"><button class="activity-btn${isGrand?' grand-btn':''}" id="inner-continue">${nextBtnLabel}</button><button class="activity-btn secondary" id="victory-skills-btn">Sân võ (${state.meta.dao} điểm)</button><button class="activity-btn secondary" id="victory-hall-btn">👑 Bảng Vàng</button>${r.combat?.totals?`<button class="activity-btn secondary" id="open-combat-report-btn">📊 Chiến báo trận</button>`:''}<button class="activity-btn secondary" id="victory-restart">${isGrand?'Kết thúc Vinh Quang (Chuyến mới)':'Về chuẩn bị chuyến mới'}</button></div><p class="subcopy">Tiếp tục giữ nguyên hành trang, Thuốc, Bảo vật, đồng và hồi ${healPct}% HP tối đa.${nextFloor===3?' Hồi 3 & Hồi 4 sẽ kích hoạt thêm Luật Tầng thử thách!':nextFloor>=5?' Chế Độ Vô Tận tăng độ khó mỗi tầng để bạn phá kỷ lục!':''}</p></div>`;$('victory-restart').addEventListener('click',()=>newRun(true));$('victory-skills-btn').onclick=openSkillTree;if($('victory-hall-btn'))$('victory-hall-btn').onclick=openHallOfFame;$('inner-continue').onclick=()=>{const prev=r.region;advanceInner();if(current().region!==prev&&current().region<=4)openChapterStory(false);};if($('open-combat-report-btn'))$('open-combat-report-btn').onclick=()=>showModal('Chiến báo trang bị',combatSummary(r),[{label:'Đóng'}]);return;}
+ if(r.phase==='victory'){const nextFloor=r.region+1,healPct=Math.round(Math.min(.95,.5+metaLv('floor_heal')*.15)*100);const isGrand=r.region===4,isEndless=r.region>=5;const names=campaignNames(r),nextLand=names[nextFloor-1]||'Vô Tận';const actStrip=`<div class="act-progress-strip">${names.map((nm,i)=>`<span class="act-pill ${i+1<=r.region?'cleared':i+1===nextFloor?'next':''}">${i+1<=r.region?'✓ ':''}Hồi ${i+1} · ${nm}</span>`).join('')}</div>`;const eyebrow=isGrand?'🏆 HOÀN THÀNH CHIẾN DỊCH 4 VÙNG ĐẤT':isEndless?`CHẾ ĐỘ VÔ TẬN · TẦNG ${r.region}`:`VƯỢT ẢI HỒI ${r.region} / 4`;const headline=isGrand?'BỐN DẤU THIÊNG HỘI TỤ!':`Đã chinh phục ${esc(regionName(r))}!`;const nextBtnLabel=isGrand?'Tiến vào Chế Độ Vô Tận (Tầng 5 → ∞) →':isEndless?`Tiến lên Tầng ${nextFloor} (Vô Tận) →`:`Tiến tới Hồi ${nextFloor}/4 · ${nextLand} →`;host.innerHTML=`<div class="activity-content">${actStrip}<div class="activity-title-row"><div><span class="eyebrow">${eyebrow}</span><h2>${headline}</h2></div><span class="location-type">+${r.lastEarned??12} ĐIỂM TÀI</span></div><p class="subcopy">${isGrand?'Chúc mừng! Bạn đã chinh phục trọn vẹn cả 4 Vùng đất đất Việt và nhận thêm +40 Điểm tài thưởng Phá đảo. Bạn có thể dừng vinh quang hoặc tiếp tục thử sức ở Chế Độ Vô Tận!':`Ngươi đã hạ gục trùm Hồi ${r.region}. +${r.lastEarned??12} Điểm tài đã được lưu giữ${r.firstClearBonus?' (gồm +'+r.firstClearBonus+' thưởng phá kỷ lục)':''}.`}</p>${r.region<=4?storyChapter(r,true)+storyProgress(r):''}${isGrand?renderHeroEpilogue(r):''}${r.lastFused?.length?`<div class="fused-banner"><b>✦ Tự động ghép đồ sau trận!</b>${esc(r.lastFused.join(' · '))}</div>`:''}${journeySummary(r)}<div class="preview-actions"><button class="activity-btn${isGrand?' grand-btn':''}" id="inner-continue">${nextBtnLabel}</button><button class="activity-btn secondary" id="victory-skills-btn">Sân võ (${state.meta.dao} điểm)</button><button class="activity-btn secondary" id="victory-hall-btn">👑 Bảng Vàng</button>${r.combat?.totals?`<button class="activity-btn secondary" id="open-combat-report-btn">📊 Chiến báo trận</button>`:''}<button class="activity-btn secondary" id="victory-restart">${isGrand?'Kết thúc Vinh Quang (Chuyến mới)':'Về chuẩn bị chuyến mới'}</button></div><p class="subcopy">Tiếp tục giữ nguyên hành trang, Thuốc, Bảo vật, đồng và hồi ${healPct}% HP tối đa.${nextFloor===3?' Hồi 3 & Hồi 4 sẽ kích hoạt thêm Luật Tầng thử thách!':nextFloor>=5?' Chế Độ Vô Tận tăng độ khó mỗi tầng để bạn phá kỷ lục!':''}</p></div>`;$('victory-restart').addEventListener('click',()=>newRun(true));$('victory-skills-btn').onclick=openSkillTree;if($('victory-hall-btn'))$('victory-hall-btn').onclick=openHallOfFame;$('inner-continue').onclick=()=>{const prev=r.region;advanceInner();if(current().region!==prev&&current().region<=4)openChapterStory(false);};if($('open-combat-report-btn'))$('open-combat-report-btn').onclick=()=>showModal('Chiến báo trang bị',combatSummary(r),[{label:'Đóng'}]);return;}
 }
 function itemFacts(id){const d=itemDef(id),q=ACTIVE[id],v=d.stats||{},parts=[];if(d.cat==='stone')return 'Đổi '+salePrice(id)+' đồng · không tham chiến';if(v.atk)parts.push('Công +'+v.atk);if(v.def)parts.push('Thủ +'+v.def);if(v.hp)parts.push('HP +'+v.hp);if(v.qi)parts.push('Khí +'+v.qi);if(v.crit)parts.push('Bạo +'+Math.round(v.crit*100)+'%');if(v.burst)parts.push('Kích phát +'+v.burst+'%');if(v.heal&&d.cat==='cauldron')parts.push('Dưỡng dược +'+v.heal);if(q)parts.push((q.once?'1 lần/trận':q.cd+'s/lần')+(q.cost?' · '+q.cost+' khí':'')+(q.damage?' · ST '+q.damage:'')+(q.shieldScale?' +'+Math.round(q.shieldScale*100)+'% thuẫn':'')+(q.pierce?' · xuyên '+Math.round(q.pierce*100)+'% thủ':'')+(q.drain?' · hút '+Math.round(q.drain*100)+'% máu':'')+(q.heal?' · Hồi '+q.heal:'')+(q.shield?' · Thuẫn '+q.shield:'')+(q.energy?' · Tụ khí '+q.energy:'')+(q.haste?' · -1s hồi chiêu cạnh bên':'')+(q.enemyPoison?' · +'+q.enemyPoison+' độc':'')+(q.bloodPact?' · -10% HP đổi +4 khí':'')+(q.burn?' · đốt '+q.burn+'s':'')+(q.stun?' · ngắt chiêu':''));if(q&&!q.once&&q.damage)parts.push((q.damage/q.cd/shapeOf({id,rot:0}).length).toFixed(1)+' ST/s/ô (gốc)');return parts.join(' · ');}
 function sectBadge(id){const d=itemDef(id);return d?.sectOnly?`<span class="sect-exclusive-tag">ĐỘC MÔN · ${esc(sectFor(d.sectOnly).name)}</span>`:'';}
@@ -2362,11 +2830,13 @@ function syncScene(){
  else if(uiSceneOverride==='room')sc='room';
  else sc=(r.phase==='map'?'map':'room');
  document.body.dataset.scene=sc;
+ if(sc==='map'){const map=$('world-map');if(map&&(map._mapNeedsFocus||map._mapOrientation!==matchMedia('(max-width:950px)').matches))focusMapCamera(map);}
  document.body.dataset.pending=state.pending?'yes':'no';
+ const arranging=r.phase==='map'&&sc==='room';document.body.dataset.mapArrange=arranging?'yes':'no';
  const mobile=matchMedia('(max-width:860px)').matches,detail=$('item-detail');
- const dest=mobile?document.querySelector('.bp-inventory-zone'):document.querySelector('.bp-activity-zone');
- if(detail.parentNode!==dest){if(mobile)$('placement-preview').after(detail);else dest.appendChild(detail);}
- $('room-jump').hidden=sc!=='room'||!mobile;
+ const dest=(mobile||arranging)?document.querySelector('.bp-inventory-zone'):document.querySelector('.bp-activity-zone');
+ if(detail.parentNode!==dest){if(mobile||arranging)$('placement-preview').after(detail);else dest.appendChild(detail);}
+ $('room-jump').hidden=sc!=='room'||!mobile||arranging;
  $('room-jump').textContent=state.pending?'Đặt đồ':'Túi ↕';
  const mb=$('toggle-map-btn'),bb=$('toggle-bag-btn');
  if(mb){mb.hidden=(r.phase==='battle'||r.phase==='map');mb.classList.toggle('active',sc==='map');mb.textContent=(r.phase!=='map'&&sc==='map')?'↩ Quay lại':'🗺 Bản đồ';}
@@ -2376,6 +2846,7 @@ function syncScene(){
 }
 function setLeftTab(tab){
  uiLeftTab=tab;
+ if(tab==='activity'&&current()?.phase==='map')clearMapChoice();
  uiSceneOverride=(tab==='map'?'map':tab==='activity'?'room':null);
  syncScene();
 }
@@ -2406,24 +2877,25 @@ function setRightTab(tab){
 function renderMapQuickDock(){
  const dock=$('map-quick-dock'),r=current();if(!dock||!r)return;
  if(r.phase!=='map'){
-  dock.innerHTML=`<div class="dock-row"><div><b>Đang xử lý địa điểm hiện tại</b><small>Quay lại địa điểm để tiếp tục hành trình.</small></div><button class="activity-btn" id="dock-go-activity">Mở Địa điểm →</button></div>`;
-  const b=$('dock-go-activity');if(b)b.onclick=()=>setLeftTab('activity');
-  return;
+  dock.innerHTML='<div class="map-dock-line"><div class="map-dock-info"><b>Đang ở '+esc(nodeLabel(r.currentNode))+'</b><small>Hoàn thành địa điểm trước khi đi tiếp.</small></div></div>';return;
  }
- const pick=r.selectedNode!==undefined&&r.selectedNode!==null?nodeById(r.selectedNode):null;
- if(!pick){dock.innerHTML=`<div class="dock-row"><small>${esc(regionName(r))} · ${esc(trail(r)?.name||'Đường cũ')} · Chọn một địa điểm viền vàng.</small></div>`;return;}
- const enemy=isCombatNode(pick)?createEnemy(pick):null;
- const sub=enemy?`${enemy.name} · HP ${enemy.maxHp} · Công ${enemy.atk} · Thủ ${enemy.def} ${hazard(enemy)}`:(NODE_REWARDS[pick.type]||'Cơ hội chưa rõ');
- const storyBtn=storyAct(r)&&r.completed.length<=1?'<button class="activity-btn secondary" id="dock-story-btn">Chuyện bốn miền</button>':'';
- const blessBtn=r.blessingPending&&r.completed.length<=1?`<button class="activity-btn blessing-dock-btn" id="dock-blessing-btn">✦ Lời Chúc</button>`:'';
- dock.innerHTML=`<div class="dock-row"><img class="land-thumb" src="${landScene(r)}" alt=""><div class="dock-info"><span class="route-stamp">${esc(regionName(r))} · ${esc(trail(r)?.name||'Đường cũ')}</span><b>${esc(pick.label)} · ${esc(encounterLabel(pick))}</b><small>${esc(sub)}</small><small class="route-ahead-note">${pathHint(pick.id,r)}</small><small class="land-story">${esc(landStory(r).desc)}</small>${storyAct(r)?`<small class="story-map-goal">${esc(storyAct(r).goal)}</small>`:''}</div><div class="dock-actions"> ${storyBtn}${blessBtn}<button class="activity-btn secondary" id="dock-detail-btn">Chi tiết</button><button class="activity-btn" id="dock-enter-btn">Tiến vào →</button></div></div>`;
- const sb=$('dock-story-btn');if(sb)sb.onclick=storyBook;
+ const chosen=r.selectedNode!=null?nodeById(r.selectedNode):null,pick=chosen&&availableNode(chosen)?chosen:null;
+ const taskCount=Object.values(npcTasks(r)).filter(t=>t&&!t.done).length;
+ const actions=(r.blessingPending&&r.completed.length<=1?'<button class="activity-btn blessing-dock-btn" id="dock-blessing-btn">Lời chúc</button>':'')+(taskCount?'<button class="activity-btn secondary" id="dock-task-btn">Lời nhờ ('+taskCount+')</button>':'');
+ let info;
+ if(pick){
+  const enemy=isCombatNode(pick)?createEnemy(pick):null;
+  info=`<b>${esc(pick.label)} <span class="map-dock-kind">· ${esc(encounterLabel(pick))}</span></b><small>${enemy?esc(enemy.name)+' · '+ '★'.repeat(enemyThreat(enemy,createEnemy(r.nodes[10])))+' · Máu '+enemy.maxHp+' · Công '+enemy.atk+' · Thủ '+enemy.def+(enemy.affix?' · '+ENEMY_AFFIXES[enemy.affix].name+' (+4 đồng)':''):esc(NODE_REWARDS[pick.type]||'Cơ hội chưa rõ')}</small><small class="map-dock-route" title="${esc(pathHint(pick.id,r)+(enemy?' · '+(NODE_REWARDS[pick.type]||'Chiến lợi phẩm')+(enemy.affix?' · '+ENEMY_AFFIXES[enemy.affix].name:''):''))}">${esc(pathHint(pick.id,r))}${enemy?' · '+esc(NODE_REWARDS[pick.type]||'Chiến lợi phẩm'):''}</small>`;
+ }else{
+  info=`<b>Chọn lối đi</b><small>${r.nodes.filter(availableNode).length} điểm có thể đến · ${esc(routeMood(r)?.name||trail(r)?.name||'Đường cũ')}</small><small class="map-dock-route">${esc(storyAct(r)?.goal||'Tiếp tục hành trình')}</small>`;
+ }
+ dock.innerHTML=`<div class="map-dock-line"><div class="map-dock-info" aria-live="polite">${info}</div><div class="map-dock-controls"><span class="map-dock-hint">${pick?'✓ Bấm lại địa điểm đã chọn để đi':'Bấm một địa điểm để xem trước'}</span>${actions}</div></div>`;
+ const tb=$('dock-task-btn');if(tb)tb.onclick=()=>showModal('Lời nhờ dọc đường',npcTasksMarkup(r,true),[{label:'Đóng'}]);
  const bb=$('dock-blessing-btn');if(bb)bb.onclick=openStartingBlessing;
- const eb=$('dock-enter-btn');if(eb)eb.onclick=()=>{enterNode(pick.id);setLeftTab('activity');};
- const db=$('dock-detail-btn');if(db)db.onclick=()=>{setLeftTab('activity');if(matchMedia('(max-width:860px)').matches)$('activity-panel').scrollIntoView({block:'start'});};
 }
+
 let previousPhase=null,previousPending=null,previousNode=null;
-function updateGuide(){const r=current(),p=state.pending,phase=r.phase;const hints={prepare:'Kiểm tra đối thủ và sắp xếp hành trang trước khi khai chiến.',map:'Chọn một địa điểm sáng trên bản đồ, rồi bấm Tiến vào.',rival:'Xem hành trang đối thủ trước khi quyết định giao đấu.',battle:'Đang tự động giao chiến. Theo dõi trang bị và thể lực.',reward:'Chọn một chiến lợi phẩm hoặc bỏ qua.',treasure:'Chọn một bảo vật hoặc bỏ qua.',merchant:'Mua vật phẩm, đặt vào túi rồi rời chợ.',event:'Đọc chuyện dọc đường và chọn cách xử lý.',rest:'Chọn hồi phục hoặc rèn luyện.',claimed:'Bảo vật đã bị lấy. Tiếp tục hành trình.',finalboss:'Chuẩn bị túi đồ trước khi đối đầu yêu vương.',defeat:'Hành trình kết thúc. Dùng Điểm tài củng cố căn cơ.',victory:'Đã thông quan. Có thể bắt đầu chuyến mới.'};$('next-step').textContent=p?'Đang chờ đặt '+itemDef(p.id).name+' — chọn ô trống hoặc bấm Tự xếp.':hints[phase]||'Tiếp tục hành trình.';$('nav-map').disabled=phase==='battle';$('nav-action').textContent=phase==='battle'?'Chiến đấu':'Địa điểm';$('nav-bag').classList.toggle('nav-active',!!p);$('nav-action').classList.toggle('nav-active',!p&&phase!=='map');$('nav-map').classList.toggle('nav-active',!p&&phase==='map');const initial=previousPhase===null;const phaseChanged=!initial&&phase!==previousPhase;const pendingAdded=!initial&&p&&p.uid!==previousPending;
+function updateGuide(){const r=current(),p=state.pending,phase=r.phase;const hints={prepare:'Kiểm tra đối thủ và sắp xếp hành trang trước khi khai chiến.',map:'Bấm một địa điểm sáng để xem trước, bấm lại để đi.',rival:'Xem hành trang đối thủ trước khi quyết định giao đấu.',battle:'Đang tự động giao chiến. Theo dõi trang bị và thể lực.',reward:'Chọn một chiến lợi phẩm hoặc bỏ qua.',treasure:'Chọn một bảo vật hoặc bỏ qua.',merchant:'Mua vật phẩm, đặt vào túi rồi rời chợ.',event:'Đọc chuyện dọc đường và chọn cách xử lý.',rest:'Chọn hồi phục hoặc rèn luyện.',claimed:'Bảo vật đã bị lấy. Tiếp tục hành trình.',finalboss:'Chuẩn bị túi đồ trước khi đối đầu yêu vương.',defeat:'Hành trình kết thúc. Dùng Điểm tài củng cố căn cơ.',victory:'Đã thông quan. Có thể bắt đầu chuyến mới.'};$('next-step').textContent=p?'Đang chờ đặt '+itemDef(p.id).name+' — chọn ô trống hoặc bấm Tự xếp.':hints[phase]||'Tiếp tục hành trình.';$('nav-map').disabled=phase==='battle';$('nav-action').textContent=phase==='battle'?'Chiến đấu':'Địa điểm';$('nav-bag').classList.toggle('nav-active',!!p);$('nav-action').classList.toggle('nav-active',!p&&phase!=='map');$('nav-map').classList.toggle('nav-active',!p&&phase==='map');const initial=previousPhase===null;const phaseChanged=!initial&&phase!==previousPhase;const pendingAdded=!initial&&p&&p.uid!==previousPending;
  const placedInShop=phase==='merchant'&&previousPending&&!p;
  if(phaseChanged||initial){uiSceneOverride=null;$('activity-panel').scrollTop=0;}
  if(pendingAdded){uiSceneOverride='room';}
@@ -2436,7 +2908,7 @@ function updateGuide(){const r=current(),p=state.pending,phase=r.phase;const hin
  requestAnimationFrame(()=>{if(document.body.dataset.scene==='room'&&!state.pending)$('activity-panel').scrollIntoView({block:'start',behavior:'instant'});else window.scrollTo(0,0);});
  }}
 function renderOnboarding(){const host=$('onboarding-bar'),r=current();if(!host||!r)return;if(state.meta.tutorialDone||(state.meta.clears||0)>0){host.hidden=true;return;}
- let step=1,title='Bước 1/4 · Chọn lối đi trên bản đồ',msg='Chạm một địa điểm sáng viền vàng rồi bấm "Tiến vào địa điểm" để bắt đầu hành trình.';
+ let step=1,title='Bước 1/4 · Chọn lối đi trên bản đồ',msg='Chạm một địa điểm sáng viền vàng để xem trước, chạm lại điểm đó để đi.';
  if(r.phase==='defeat'||r.phase==='victory'){step=4;title='Bước 4/4 · Mua kỹ năng & Leo lại';msg='Vào Sân võ dùng Điểm tài mua kỹ năng vĩnh viễn, rồi tiếp tục leo tầng cao hơn!';}
  else if(r.phase==='prepare'||r.phase==='battle'||r.phase==='finalboss'){step=3;title='Bước 3/4 · Tự động giao chiến';msg='Chỉ món trong túi chiến đấu phát huy hiệu lực. Hãy kiểm tra hành trang trước khi khai chiến. Có thể đổi tốc độ ×1/×2/×4.';}
  else if(r.completed.length>1||r.visited.length>1){step=2;title='Bước 2/4 · Đặt cạnh nhau để Tự Ghép Đồ';msg='Bấm "Công thức" để xem 34 công thức ghép. Đặt 2 nguyên liệu sát cạnh nhau (sáng viền vàng) — thắng 1 trận sẽ tự động ghép đồ miễn phí!';}
@@ -2445,7 +2917,7 @@ function renderOnboarding(){const host=$('onboarding-bar'),r=current();if(!host|
 }
 function refreshActivityLayout(){const root=$('activity-panel');if(!root?.querySelectorAll)return;for(const box of root.querySelectorAll('.dps-list'))paginateModalList(box,'.dps-list');}
 function render(){if(!current())return;initJourney(current());initRivals(current());syncEnemyArt(current());checkAchievements();renderRivals();$('main-grid').classList.toggle('battle-mode',current().phase==='battle');renderStats();renderProgress();drawMap();renderBag();renderItemDetail();renderSynergy();renderActivity();refreshActivityLayout();paintBagFired(current());updateGuide();renderOnboarding();}
-function save(){try{if(current()){initJourney(current());migrateEncounterPools(current());initRivals(current());syncEnemyArt(current());current().hp=Math.max(0,Math.min(current().hp,stats().hpMax));}const data={meta:state.meta,run:current(),pending:state.pending,pendingSource:state.pendingSource,setupPending:state.setupPending};const encoded=JSON.stringify(data);
+function save(){try{if(current()){initJourney(current());migrateEncounterPools(current());initRivals(current());syncEnemyArt(current());current().hp=Math.max(0,Math.min(current().hp,stats().hpMax));}const data={meta:state.meta,run:current(),pending:state.pending,pendingSource:state.pendingSource,setupPending:state.setupPending,...(DAILY_DATE?{dailyDate:DAILY_DATE,dailyRng}: {})};const encoded=JSON.stringify(data);
  if(data.run?.phase!=='battle'&&!data.pending){
   const key=STORE_KEY+'_backup';
   try{if(localStorage.getItem(key)!==encoded)localStorage.setItem(key,encoded);}catch{}
@@ -2455,7 +2927,7 @@ function load(){
  const clean=clone(state.meta);
  let original;
  try{original=localStorage.getItem(STORE_KEY);}catch{return false;}
- if(original&&readRun(original))return true; if(!original&&readRun())return true;
+ if(original&&readRun(original))return true; if(!original&&!DAILY_DATE&&readRun())return true;
  state.run=null;state.pending=state.pendingSource=null;state.meta=clone(clean);
  if(original||localStorage.getItem(STORE_KEY+'_backup')){
   try{
@@ -2468,7 +2940,17 @@ function load(){
  }
  return false;
 }
-function readRun(snapshot){try{const raw=snapshot||localStorage.getItem(STORE_KEY)||localStorage.getItem('tuiCanKhon_giangho_v04')||localStorage.getItem(LEGACY_STORE_KEY);const data=JSON.parse(raw||'null');if(data?.meta){
+function runtimeRunValid(r){
+ if(!r||!['map','rival','prepare','battle','reward','treasure','merchant','event','rest','claimed','finalboss','victory','defeat'].includes(r.phase))return false;
+ if(!Number.isFinite(r.hp)||r.hp<0||!Number.isFinite(r.gold)||r.gold<0)return false;
+ if(['prepare','battle'].includes(r.phase)){
+  const e=r.enemy;if(!e||!['hp','maxHp','atk','def'].every(k=>Number.isFinite(e[k])&&e[k]>=0)||e.maxHp<=0||e.hp>e.maxHp)return false;
+  if(r.phase==='battle'&&r.battleStarted){const c=r.combat;if(!c||c.version!==1||!Number.isInteger(c.t)||c.t<0||c.t>180||!Array.isArray(c.skills)||!c.skills.every(k=>k&&typeof k.uid==='string'&&Number.isFinite(k.next)&&k.next>=0)||!Number.isFinite(c.energy)||!Number.isFinite(c.energyMax)||c.energy<0||c.energyMax<=0||!Number.isFinite(c.nextEnemy))return false;}
+ }
+ if(r.phase==='event'&&(!r.event||!Array.isArray(r.event.choices)||!r.event.choices.length||!r.event.choices.every(x=>x&&typeof x.title==='string')))return false;
+ return true;
+}
+function readRun(snapshot){try{const raw=snapshot||localStorage.getItem(STORE_KEY)||localStorage.getItem('tuiCanKhon_giangho_v04')||localStorage.getItem(LEGACY_STORE_KEY);const data=JSON.parse(raw||'null');if(DAILY_DATE){if(data?.dailyDate!==DAILY_DATE||!Number.isInteger(data.dailyRng))return false;dailyRng=data.dailyRng>>>0;}if(!runtimeRunValid(data?.run))return false;if(data?.meta){
  data.meta.knownRecipes=[...new Set((Array.isArray(data.meta.knownRecipes)?data.meta.knownRecipes:[]).filter(i=>Number.isInteger(i)&&RECIPES[i]))];
  if(data.run){if(data.run.heroPath){if(Array.isArray(data.run.journal))data.run.journal=data.run.journal.filter(x=>!String(x.text||'').startsWith('Chọn lối đánh:'));if(Array.isArray(data.run.log))data.run.log=data.run.log.filter(x=>!String(x.msg||'').startsWith('Chọn lối đánh:'));}delete data.run.heroPath;delete data.run.heroExclusiveOfferNode;data.run.gifts=Array.isArray(data.run.gifts)?[...new Set(data.run.gifts.filter(k=>typeof k==='string'&&Object.hasOwn(gifts,k)))]:[]}
  if(!Array.isArray(data.meta.oldHeroes))data.meta.oldHeroes=[];
@@ -2476,7 +2958,7 @@ function readRun(snapshot){try{const raw=snapshot||localStorage.getItem(STORE_KE
  migrateHeroes(data);state.meta=Object.assign({...state.meta,knownRecipes:[],battlesWon:null,oldHeroes:[],unlockedHeroes:[]},data.meta);syncMeta();}if(data?.run){state.run=data.run;if(state.meta.battlesWon==null){
  const past=state.meta.history||[];
  state.meta.oldHeroes=SECTS.filter(s=>s.id===data.run.sectId||state.meta.clearedSects?.includes(s.id)||past.some(h=>h.sect===s.name)).map(s=>s.id);
- state.meta.battlesWon=Math.max(0,past.reduce((v,h)=>v+(h.report?.wins||0),0)+(['defeat','victory'].includes(data.run.phase)?0:(data.run.report?.wins||0)));}state.setupPending=!!data.setupPending;if(!mapShapeOK(state.run)||!routeOK(state.run)||!Array.isArray(state.run.items)||state.run.items.some(i=>!itemDef(i.id))||!reserveValid(state.run,data.pending)||!pendingValid(data))throw new Error('bad save');migrateEncounterPools(state.run);state.run.completed??=state.run.nodes.filter(n=>n.completed).map(n=>n.id);state.run.visited??=state.run.nodes.filter(n=>n.visited).map(n=>n.id);state.run.log??=[];state.run.rewardOptions??=[];state.run.shop??=[];progression(state.run);if(repairBagLayout(state.run)===false)throw Error("Bố cục túi");state.pending=data.pending&&itemDef(data.pending.id)?data.pending:null;state.pendingSource=state.pending?data.pendingSource:null;migratePeacefulRun(state.run);if(state.run.selectedNode===undefined)state.run.selectedNode=state.run.nodes.find(availableNode)?.id??null;save();return true;}}catch(e){}return false;}
+ state.meta.battlesWon=Math.max(0,past.reduce((v,h)=>v+(h.report?.wins||0),0)+(['defeat','victory'].includes(data.run.phase)?0:(data.run.report?.wins||0)));}state.setupPending=!!data.setupPending;if(!mapShapeOK(state.run)||!routeOK(state.run)||!Array.isArray(state.run.items)||state.run.items.some(i=>!itemDef(i.id))||!reserveValid(state.run,data.pending)||!pendingValid(data))throw new Error('bad save');migrateEncounterPools(state.run);state.run.completed??=state.run.nodes.filter(n=>n.completed).map(n=>n.id);state.run.visited??=state.run.nodes.filter(n=>n.visited).map(n=>n.id);state.run.log??=[];state.run.rewardOptions??=[];state.run.shop??=[];progression(state.run);if(repairBagLayout(state.run)===false)throw Error("Bố cục túi");state.pending=data.pending&&itemDef(data.pending.id)?data.pending:null;state.pendingSource=state.pending?data.pendingSource:null;migratePeacefulRun(state.run);state.run.selectedNode=null;save();return true;}}catch(e){}return false;}
 function toast(msg){const el=$('toast');el.textContent=msg;el.classList.add('show');clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.classList.remove('show'),2200);}
 const MODAL_PAGE_RULES={
  '.sect-grid':[6,2],'.recipe-list':[6,3],'.codex-list':[6,2],'.relic-collection':[6,3],'.ach-list':[8,4],'.hall-list':[6,2],'.rest-upgrade-grid':[8,3],'.blessing-row':[5,2],'.choice-row:not(.blessing-row)':[6,3],'.skill-grid':[6,3],'.diary-list':[5,3],'.npc-visit-log':[4,2],'.combat-log':[10,6],'.dps-list':[6,3],'.synergy-list':[8,4]
@@ -2522,7 +3004,7 @@ function showModal(title,body,actions=[]){
  closeDrawer();$('modal-title').textContent=title;$('modal-body').innerHTML=body;$('modal-actions').innerHTML='';actions.forEach(a=>{const b=document.createElement('button');b.className='activity-btn '+(a.secondary?'secondary':'');b.textContent=a.label;b.addEventListener('click',()=>{hideModal();a.onClick?.();});$('modal-actions').appendChild(b);});$('modal-backdrop').hidden=false;if(cache){for(const sel of Object.keys(cache))Array.from(root.querySelectorAll(sel)).forEach((box,i)=>box._pageIndex=cache[sel][i]||0);Array.from(root.querySelectorAll('.modal-panes,.skill-branches')).forEach((g,i)=>g._paneIndex=tabs[i]);}refreshModalLayout(!same);$('modal-body').scrollTop=0;}
 function hideModal(){if(state.setupPending&&$('start-screen').hidden)return;$('modal-backdrop').hidden=true;}
 function journeySummary(r){const t=r.report||{};return `<div class="journey-summary"><b>Tổng kết tầng ${r.region} · ${difficulty(r).label}</b><div class="journey-metrics"><span>Thắng trận<strong>${t.wins||0}/${t.battles||0}</strong></span><span>Gặp gỡ<strong>${r.npcSeen?.length||0}</strong></span><span>Sát thương<strong>${t.damage||0}</strong></span><span>Nhận sát thương<strong>${t.taken||0}</strong></span><span>Hồi phục<strong>${t.healing||0}</strong></span><span>đồng từ trận<strong>${t.loot||0}</strong></span></div><p>${r.visited.map(i=>esc(nodeLabel(i))).join(' → ')}</p></div>`;}
-function diary(){const r=current(),m=state.meta;showModal('Nhật ký hành trình',`<div class="modal-panes diary-panes"><section data-pane-label="Tổng kết" class="story-wide"><div class="journey-metrics"><span>Tầng đã thông quan<strong>${m.clears||0}</strong></span><span>Thông quan Cửu U<strong>${m.innerClears||0}</strong></span><span>Điểm tài<strong>${m.dao}</strong></span></div>${journeySummary(r)}</section><section data-pane-label="Gặp gỡ"><h3>Những người đã gặp</h3><div class="npc-visit-log">${(r.npcHistory||[]).map(v=>{const p=FRIENDLY_NPCS.find(x=>x.id===v.id);return p?`<div><img src="${rivalImage(p,'Portraits')}" alt=""><span><b>${esc(p.name)} · Hồi ${v.region}</b><small>${esc(v.choice)} · ${esc(v.detail)}</small></span></div>`:'';}).join('')||'<small>Chưa gặp ai trong chuyến này.</small>'}</div></section><section data-pane-label="Nhật ký"><h3>Ghi chép chuyến hiện tại</h3><div class="diary-list">${(r.journal||[]).map(x=>`<p><small>${esc(x.at)}</small> · ${esc(x.text)}</p>`).join('')||'<p>Chưa có ghi chép.</p>'}</div></section><section data-pane-label="Lịch sử"><h3>Lịch sử các tầng</h3><div class="diary-list">${(m.history||[]).map(x=>`<p><b>Chuyến ${x.journey} · Tầng ${x.region} · ${x.result==='victory'?'Thông quan':'Thất bại'}</b><small>${esc(x.sect)} · ${difficulty(x).label} · +${x.earned} điểm · ${x.steps}/${x.maxSteps||5} địa điểm</small><small>${x.route.map(esc).join(' → ')}</small></p>`).join('')||'<p>Chưa kết thúc chuyến nào trong phiên bản này.</p>'}</div></section></div>`,[{label:'Đóng'}]);}
+function diary(){const r=current(),m=state.meta;showModal('Nhật ký hành trình',`<div class="modal-panes diary-panes"><section data-pane-label="Tổng kết" class="story-wide"><div class="journey-metrics"><span>Tầng đã thông quan<strong>${m.clears||0}</strong></span><span>Thông quan Cửu U<strong>${m.innerClears||0}</strong></span><span>Điểm tài<strong>${m.dao}</strong></span></div>${journeySummary(r)}</section><section data-pane-label="Gặp gỡ"><h3>Lời nhờ dọc đường</h3>${npcTasksMarkup(r,true)}<h3>Những người đã gặp</h3><div class="npc-visit-log">${(r.npcHistory||[]).map(v=>{const p=FRIENDLY_NPCS.find(x=>x.id===v.id);return p?`<div><img src="${rivalImage(p,'Portraits')}" alt=""><span><b>${esc(p.name)} · Hồi ${v.region}</b><small>${esc(v.choice)} · ${esc(v.detail)}</small></span></div>`:'';}).join('')||'<small>Chưa gặp ai trong chuyến này.</small>'}</div></section><section data-pane-label="Nhật ký"><h3>Ghi chép chuyến hiện tại</h3><div class="diary-list">${(r.journal||[]).map(x=>`<p><small>${esc(x.at)}</small> · ${esc(x.text)}</p>`).join('')||'<p>Chưa có ghi chép.</p>'}</div></section><section data-pane-label="Lịch sử"><h3>Lịch sử các tầng</h3><div class="diary-list">${(m.history||[]).map(x=>`<p><b>Chuyến ${x.journey} · Tầng ${x.region} · ${x.result==='victory'?'Thông quan':'Thất bại'}</b><small>${esc(x.sect)} · ${difficulty(x).label} · +${x.earned} điểm · ${x.steps}/${x.maxSteps||5} địa điểm</small><small>${x.route.map(esc).join(' → ')}</small></p>`).join('')||'<p>Chưa kết thúc chuyến nào trong phiên bản này.</p>'}</div></section></div>`,[{label:'Đóng'}]);}
 function pocketCodex(query=''){
  return POCKETS.filter(t=>(t.name+' '+t.rarity+' '+t.desc).toLocaleLowerCase('vi').includes(query)).map(t=>{
   const prices=t.shapes.map(shape=>pocketPrice({shape,kind:t.kind}));
@@ -2537,7 +3019,7 @@ function codex(){const cats={all:'Trang bị',pockets:'Túi (12 loại)',sword:'
  $('codex-search').placeholder=cat==='pockets'?'Tìm túi hoặc hiệu ứng…':'Tìm trang bị…';
  if(cat==='pockets'){$('codex-list').innerHTML=pocketCodex(k);refreshModalLayout(true);return;}
  $('codex-list').innerHTML=ITEMS.filter(d=>(cat==='all'||d.cat===cat)&&d.name.toLocaleLowerCase('vi').includes(k)).map(d=>`<div class="codex-item">${imageOrFallback(d.id)}<div><b>${esc(d.name)}</b><small>${{common:'Phổ thông',rare:'Hiếm',epic:'Trân quý',mythic:'Báu vật · Chỉ ghép đồ'}[d.rarity]} · ${shapeOf({id:d.id,rot:0}).length} ô · ${priceOf(d.id)} đồng</small>${sectBadge(d.id)}${(()=>{const q=RECIPES.find((x,i)=>known(i)&&x[2]===d.id);return q?`<small class="craft-hint">Công thức: ${esc(itemDef(q[0]).name)} + ${esc(itemDef(q[1]).name)}</small>`:'';})()}<p>${esc(itemFacts(d.id))}</p><small>${esc(d.desc)}</small></div></div>`).join('')||'<p>Không tìm thấy trang bị.</p>';refreshModalLayout(true);};$('pocket-codex').onclick=()=>{$('codex-search').value='';$('codex-cat').value=$('codex-cat').value==='pockets'?'all':'pockets';draw();};$('codex-cat').onchange=draw;$('codex-search').oninput=draw;draw();}
-function exportSave(){if(!current())return;save();const blob=new Blob([JSON.stringify({format:'TCK_SAVE_1',data:{meta:state.meta,run:current(),pending:state.pending,pendingSource:state.pendingSource,setupPending:state.setupPending}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Tui_Can_Khon_Save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
+function exportSave(){if(DAILY_DATE){toast('Bản lưu thử thách ngày tách riêng trên máy.');return;}if(!current())return;save();const blob=new Blob([JSON.stringify({format:'TCK_SAVE_1',data:{meta:state.meta,run:current(),pending:state.pending,pendingSource:state.pendingSource,setupPending:state.setupPending}},null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='Tui_Can_Khon_Save.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}
 function pendingValid(d){
  const r=d.run,p=d.pending,s=d.pendingSource;
  if(!p)return !s;
@@ -2547,9 +3029,14 @@ function pendingValid(d){
  if(s.type==='blessing')return r.phase==='map';if(s.type==='reforge')return r.phase==='merchant';
  return ['reward','treasure'].includes(s.type)&&r.phase===s.type&&Array.isArray(r.rewardOptions)&&r.rewardOptions.includes(p.id);
 }
-function validateSave(d){const r=d?.run,m=d?.meta;const num=x=>Number.isFinite(x)&&x>=0;const validItem=i=>i&&itemDef(i.id)&&typeof i.uid==='string'&&Number.isInteger(i.x)&&Number.isInteger(i.y)&&Number.isInteger(i.rot)&&i.rot>=0&&i.rot<=3;return !!(m&&num(m.dao)&&num(m.atkBonus)&&num(m.hpBonus)&&num(m.runs)&&r&&num(r.gold)&&num(r.hp)&&num(r.journey)&&Array.isArray(r.items)&&r.items.length<=54&&r.items.every(validItem)&&reserveValid(r,d.pending)&&mapShapeOK(r)&&routeOK(r)&&r.nodes.every((n,i)=>n.id===i&&['start','battle','elite','boss','treasure','merchant','event','rest'].includes(n.type))&&Array.isArray(r.completed)&&Array.isArray(r.visited)&&Number.isInteger(r.currentNode)&&r.currentNode>=0&&r.currentNode<r.nodes.length&&['map','rival','prepare','battle','reward','treasure','merchant','event','rest','claimed','finalboss','victory','defeat'].includes(r.phase)&&(!d.pending||validItem(d.pending))&&pendingValid(d)&&validBag(r)&&layoutIsValid(r.items,r.bagW??7,r.bagH??6,r.bagMask||null)&&(!['battle','prepare'].includes(r.phase)||r.enemy&&num(r.enemy.hp)&&num(r.enemy.maxHp)&&num(r.enemy.atk)&&num(r.enemy.def)));}
-async function importSave(file){if(!file||file.size>2000000)return toast('Tệp lưu không hợp lệ hoặc quá lớn.');try{const parsed=JSON.parse(await file.text()),d=parsed.format==='TCK_SAVE_1'?parsed.data:parsed;if(!validateSave(d)||!layoutIsValid(d.run.items,d.run.bagW||7,d.run.bagH||6,d.run.bagMask||null))throw new Error('invalid');if(!confirm('Nạp bản lưu này và thay thế tiến trình hiện tại?'))return;const old=localStorage.getItem(STORE_KEY);try{localStorage.setItem(STORE_KEY,JSON.stringify(d));location.reload();}catch(e){if(old)localStorage.setItem(STORE_KEY,old);throw e;}}catch{toast('Không nạp được: tệp lưu hỏng hoặc không tương thích.');}}
-function help(){showModal('Cách chơi Dấu Thiêng',`<p><strong>Xếp đồ để phối hợp</strong> · Đặt sát cạnh ngang hoặc dọc. Ngọc +8 sát thương, giáp +8 khiên, vạc +9 máu hồi, thuốc +3 độc, sách +3 nhịp lửa, thú giúp xuyên giáp. Mỗi loại chỉ tính một lần trên mỗi món. Khóa ghép vẫn giữ hiệu ứng phối hợp.</p><p><strong>Bảo vật</strong> · Sau khi thắng, có thể bỏ phần thưởng trang bị để nhận một bảo vật mỗi tầng. Mở Ghép đồ để xem các hiệu ứng đang có.</p><p><strong>1. Bản đồ chiến thuật:</strong> Đường đi được chọn lại mỗi tầng. Nét xanh ngọc chỉ các lối còn đi được sau điểm đang chọn. Dòng dưới tên điểm đến cho biết sau khi qua đó còn đường tới chợ hoặc suối hay không. Chạm vào một địa điểm sáng viền vàng để xem mô tả, mức nguy hiểm và cơ hội. Nút <strong>Yêu thú chiếm đường</strong> luôn dẫn đến trận đánh yêu thú; nút <strong>Thổ phỉ trấn thủ</strong> luôn là đối thủ con người. Hình xem trước chính là đối thủ sẽ xuất hiện trong trận. Sau đó bấm Tiến vào địa điểm. Mỗi điểm chỉ thám hiểm một lần; đi theo các nhánh tiến về đài. Các điểm dấu hỏi có thể gặp người trong truyền thuyết, được tặng đồ hoặc chỉ đường. Không có giao đấu giữa các nhân vật Việt.</p><p><strong>2. túi hành trang:</strong> Túi khởi đầu có 5 × 4 ô. Mỗi Chợ bán 3–4 túi trong 12 loại. Mỗi món phải nằm trọn trong một túi duy nhất để nhận hiệu ứng. Hai túi cùng màu không ghép thành một. Xem hiệu ứng đang dùng trong bảng Ghép đồ. Chạm dấu + để chọn vị trí, xoay khung rồi xác nhận gắn. Khung phải chạm cạnh túi và không được chồng ô. Ô tối chưa dùng được. Tối đa 54 ô trên lưới 9 × 6. Kho dự trữ bên dưới chứa 48 món không chiếm ô, không cộng chỉ số, không ghép đồ và không kích hoạt trong trận. Chạm chọn món dự trữ rồi chạm ô túi, hoặc kéo từ kho vào túi. Vật nguyền không cất được. Túi rộng giúp bắt đầu với 5 × 5 hoặc 6 × 5. Chạm chọn một vật phẩm rồi chạm ô trống để chuyển, hoặc kéo thả. Nhấn <strong>R</strong> hoặc nút Xoay để xoay. Khi nhận đồ mới, chạm ô trống hoặc dùng Tự xếp. Nút Bỏ chọn giúp tránh di chuyển nhầm. <strong>Ghép đồ tự động:</strong> Thay vì cộng chỉ số lẻ, đặt 2 nguyên liệu đúng công thức (xem trong nút <strong>Công thức</strong>) sát cạnh nhau sẽ hiện viền vàng chờ kích hoạt — chỉ cần <strong>thắng 1 trận</strong> là tự động ghép đồ miễn phí thành trang bị cấp cao hoặc 1 trong 6 <strong>Báu vật (Mythic)</strong> độc quyền. Nút <strong>Tự xếp</strong> dồn đồ để dành chỗ trống. Nếu cặp ghép thay đổi, hãy xem trước khi đồng ý. Vị trí có thể thay đổi thứ tự ra chiêu.</p><p><strong>3. Tự động chiến đấu:</strong> Khi gặp yêu thú hoặc đối thủ, chuẩn bị hành trang rồi khai chiến trên võ đài với hoạt ảnh xuất chiêu và phản kích. Mỗi trang bị có chu kỳ và chi phí thể lực riêng; thuốc hồi máu tự động khi bị thương, mỗi trận một lần. Khiên, độc, thiêu đốt và ngắt chiêu ảnh hưởng trực tiếp đến trận đấu. Mỗi mục tiêu chỉ có thể bị ngắt chiêu một lần trong 3 giây. Trang bị hỗ trợ kích hoạt trước, sau đó theo thứ tự ô từ trên xuống, trái sang phải. Túi bị khóa khi giao chiến. Có thể đổi tốc độ ×1/×2/×4 trong trận. Chỉ số Công kích là sát thương đòn cơ bản; sát thương trang bị hiển thị trực tiếp trên từng kỹ năng.</p><p><strong>4. Cơ hội:</strong> Chiến thắng có thể nhận đồ, đồng. Chợ cho phép mua trang bị; suối giúp hồi phục; chuyện dọc đường có nhiều lựa chọn.</p><p><strong>5. Điểm tài:</strong> Sau khi hạ trùm mỗi tầng, có thể leo tiếp Tầng 2, 3, 4… vô hạn (từ Tầng 3 xuất hiện Luật Tầng Thử thách và địch mạnh dần). Dù thắng hay thua, Điểm tài mang về dùng trong Sân võ để mở khóa 22 kỹ năng theo 3 nhánh (Võ nghệ, Nghề thủ công, May mắn) rồi leo lại mạnh mẽ hơn. Hệ thống Ngũ hành gồm đủ 5 hệ Kim–Mộc–Thủy–Hỏa–Thổ tương sinh. Tiến trình được tự động lưu trong trình duyệt. Trang chính có nút Xuất/Nạp bản lưu; Nhật ký ghi lại kết quả và Sổ tay giải thích trang bị.</p>`,[{label:'Đã hiểu'}]);}
+function validateSave(d){const r=d?.run,m=d?.meta;const num=x=>Number.isFinite(x)&&x>=0;const validItem=i=>i&&itemDef(i.id)&&typeof i.uid==='string'&&Number.isInteger(i.x)&&Number.isInteger(i.y)&&Number.isInteger(i.rot)&&i.rot>=0&&i.rot<=3;return !!(runtimeRunValid(r)&&m&&num(m.dao)&&num(m.atkBonus)&&num(m.hpBonus)&&num(m.runs)&&r&&num(r.gold)&&num(r.hp)&&num(r.journey)&&Array.isArray(r.items)&&r.items.length<=54&&r.items.every(validItem)&&reserveValid(r,d.pending)&&mapShapeOK(r)&&routeOK(r)&&r.nodes.every((n,i)=>n.id===i&&['start','battle','elite','boss','treasure','merchant','event','rest'].includes(n.type))&&Array.isArray(r.completed)&&Array.isArray(r.visited)&&Number.isInteger(r.currentNode)&&r.currentNode>=0&&r.currentNode<r.nodes.length&&['map','rival','prepare','battle','reward','treasure','merchant','event','rest','claimed','finalboss','victory','defeat'].includes(r.phase)&&(!d.pending||validItem(d.pending))&&pendingValid(d)&&validBag(r)&&layoutIsValid(r.items,r.bagW??7,r.bagH??6,r.bagMask||null)&&(!['battle','prepare'].includes(r.phase)||r.enemy&&num(r.enemy.hp)&&num(r.enemy.maxHp)&&num(r.enemy.atk)&&num(r.enemy.def)));}
+async function importSave(file){if(DAILY_DATE){toast('Không nhập bản lưu vào thử thách ngày.');return;}if(!file||file.size>2000000)return toast('Tệp lưu không hợp lệ hoặc quá lớn.');try{const parsed=JSON.parse(await file.text()),d=parsed.format==='TCK_SAVE_1'?parsed.data:parsed;if(d?.dailyDate||!validateSave(d)||!layoutIsValid(d.run.items,d.run.bagW||7,d.run.bagH||6,d.run.bagMask||null))throw new Error('invalid');if(!confirm('Nạp bản lưu này và thay thế tiến trình hiện tại?'))return;const old=localStorage.getItem(STORE_KEY);try{localStorage.setItem(STORE_KEY,JSON.stringify(d));location.reload();}catch(e){if(old)localStorage.setItem(STORE_KEY,old);throw e;}}catch{toast('Không nạp được: tệp lưu hỏng hoặc không tương thích.');}}
+function help(){showModal('Cách chơi Dấu Thiêng',`<div class="modal-panes help-panes">
+<section data-pane-label="Hành trình"><h3>Hành trình qua bốn hồi</h3><p>Chọn đường trên bản đồ. Mỗi điểm chỉ ghé một lần. Bấm địa điểm sáng để xem đối thủ và đường tới chợ hoặc suối; bấm lại đúng điểm đó để đi.</p><p>Điểm ? có thể gặp người trong truyền thuyết Việt, nhận quà hoặc nhận việc giúp đỡ. Không cần đánh họ. Thắng trận để nhận đồng, đồ và cơ hội chọn bảo vật.</p></section>
+<section data-pane-label="Hành trang"><h3>Sắp xếp hành trang</h3><p>Chạm món đồ rồi chạm ô trống, hoặc kéo thả. Phím R để xoay. Đồ sát cạnh hoặc đúng dấu hướng có thể tạo liên kết; chọn món để xem chi tiết.</p><p>Kho dưới túi chứa 48 món, không ra chiêu, tăng chỉ số hay ghép đồ. Mua khung túi để mở rộng vùng hoạt động. Món phải nằm trọn trong một khung để hưởng hiệu ứng túi chuyên dụng.</p><p>Cặp nguyên liệu viền vàng sẽ tự ghép sau khi thắng trận. Công thức được mở khi ghép thành công. Tự xếp có thể thay đổi liên kết: kiểm tra trước khi xác nhận.</p></section>
+<section data-pane-label="Giao chiến"><h3>Giao chiến tự động</h3><p>Trang bị ra chiêu theo nhịp hồi và thể lực. Xem ý định địch để chuẩn bị, theo dõi thanh thể lực và báo cáo trận để biết món nào thật sự có tác dụng.</p><p>Túi khóa khi đánh. Có thể dùng thuốc mang theo (phím 1–3), đổi tốc độ ×1/×2/×4 hoặc tạm dừng bằng Space. Thuốc chỉ được dùng khi có tác dụng.</p></section>
+<section data-pane-label="Tiến độ"><h3>Dấu ấn chuyến đi</h3><p>Mỗi hóa thân có nội tại và hành trang ban đầu riêng. Tự chọn hướng phát triển trong chuyến đi. Có 26 bảo vật để khám phá và 40 công thức ghép.</p><p>Điểm tài mở kỹ năng lâu dài tại Sân võ. Hạ trùm để đi tiếp và mở thử thách. Game tự lưu; dùng Xuất/Nạp bản lưu để chuyển trình duyệt hoặc cập nhật.</p></section>
+</div>`,[{label:'Đã hiểu'}]);}
 const AUDIO_PREF_KEY='tck_audio_v44';
 let audioCtx=null,sfxBus=null,bgmBus=null,noiseBuf=null,musicTimer=null,musicIndex=0,soundEnabled=true,musicEnabled=true,sfxVol=.85,bgmVol=.52,lastCueAt={};
 try{const ap=JSON.parse(localStorage.getItem(AUDIO_PREF_KEY)||'null');if(ap){soundEnabled=ap.sfx!==false;musicEnabled=ap.music!==false;if(typeof ap.sfxVol==='number')sfxVol=Math.max(0,Math.min(1,ap.sfxVol));if(typeof ap.bgmVol==='number')bgmVol=Math.max(0,Math.min(1,ap.bgmVol));}}catch{}
@@ -2618,6 +3105,11 @@ function playCue(kind){
  if(kind==='place'){tone(240,t,.08,.06,'sine',110);noiseHit(t,.045,.035,'lowpass',900,1);return;}
  if(kind==='buy'){tone(2150,t,.08,.045,'sine',2400);tone(2850,t+.06,.16,.05,'sine',3100);return;}
  if(kind==='sword'||kind==='cast'){noiseHit(t,.13,.075,'bandpass',2200,1.4,650);tone(980,t,.11,.045,'triangle',360);return;}
+ if(kind==='guard_break'){noiseHit(t,.15,.075,'highpass',2400,1.2,720);tone(190,t,.14,.055,'triangle',95);tone(740,t+.035,.17,.035,'sine',330);return;}
+ if(kind==='guard_block'){tone(310,t,.10,.055,'triangle',185);noiseHit(t,.07,.04,'bandpass',1100,1.5);return;}
+ if(kind==='clash'){noiseHit(t,.10,.065,'bandpass',1700,1.2,650);tone(190,t,.12,.06,'triangle',92);tone(720,t+.025,.09,.035,'sine',420);return;}
+ if(kind==='enemy_heavy'){warDrum(t,.13,'sfx');tone(110,t,.18,.07,'sine',54);noiseHit(t,.09,.045,'lowpass',850,1);return;}
+ if(kind==='qi'){tone(440,t,.1,.025,'sine',620);return;}
  if(kind==='hit'){tone(155,t,.14,.085,'sine',48);noiseHit(t,.08,.065,'lowpass',750,1,200);return;}
  if(kind==='crit'){
   warDrum(t,.11,'sfx');noiseHit(t,.16,.09,'bandpass',2600,1.2,700);
@@ -2722,9 +3214,9 @@ function unlockAudioOnce(){
  if(!audioReady())return;
  if(musicEnabled&&!musicTimer){musicBeat();scheduleMusicLoop();}
 }
-function showStartScreen(){if(current()?.phase==='battle'&&state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}$('start-screen').hidden=false;$('start-continue').textContent=state.setupPending?'Khởi hành':'Tiếp tục hành trình';$('start-summary').textContent=state.setupPending?'Chọn tướng, xếp hành trang rồi ghé bến Hồ Tây.':current().sect+' · Chuyến '+current().journey+' · '+nodeLabel(current().currentNode);}
+function showStartScreen(){if(current()?.phase==='battle'&&state.battleTimer){clearTimeout(state.battleTimer);state.battleTimer=null;}$('start-screen').hidden=false;if($('daily-btn'))$('daily-btn').textContent=DAILY_DATE?'Về chơi thường':'Thử thách ngày · '+vnDate();if($('daily-mode-note')){$('daily-mode-note').hidden=!DAILY_DATE;$('daily-mode-note').textContent=DAILY_DATE?'Thử thách ngày '+DAILY_DATE+' · '+current().sect+' · Không dùng tiến độ chung':'';}$('start-continue').textContent=state.setupPending?'Khởi hành':'Tiếp tục hành trình';$('start-summary').textContent=state.setupPending?'Nhận phép hóa thân của Rùa Vàng, chọn hình hài rồi lên đường tìm bốn dấu thiêng.':current().sect+' · Chuyến '+current().journey+' · '+nodeLabel(current().currentNode);}
 function dismissStart(){ $('start-screen').hidden=true;if(state.setupPending)beginHeroSelection(true);else if(current().phase==='battle')startAutoBattle();}
-function bind(){window.addEventListener('resize',()=>{if(!$('modal-backdrop').hidden)refreshModalLayout();if(!$('drawer-backdrop').hidden)refreshDrawerLayout();refreshActivityLayout();});document.addEventListener('click',e=>{if(e.target.closest?.('[data-relic-book]'))relicBook();});$('mastery-btn').onclick=masteryBook;$('skills-btn').onclick=openSkillTree;if($('open-skill-tree-btn'))$('open-skill-tree-btn').onclick=openSkillTree;if($('ach-btn'))$('ach-btn').onclick=openAchievements;if($('hall-btn'))$('hall-btn').onclick=openHallOfFame;$('diary-btn').onclick=diary;$('story-btn').onclick=storyBook;$('start-story-btn').onclick=storyBook;$('start-cinema-btn').onclick=()=>openStoryCinema();$('cinema-prev').onclick=()=>stepStoryCinema(-1);$('cinema-next').onclick=()=>stepStoryCinema(1);$('cinema-skip').onclick=closeStoryCinema;document.addEventListener('keydown',e=>{if(!storyCinema)return;if(['ArrowRight','ArrowLeft','Escape'].includes(e.key)||([' ','Enter'].includes(e.key)&&e.target?.tagName!=='BUTTON')){e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')closeStoryCinema();else if(e.key==='ArrowLeft')stepStoryCinema(-1);else stepStoryCinema(1);}else if(e.key==='Tab'){const controls=[$('cinema-prev'),$('cinema-next'),$('cinema-skip')].filter(b=>!b.disabled);if(!controls.length)return;const idx=controls.indexOf(document.activeElement);e.preventDefault();controls[(idx+(e.shiftKey?-1:1)+controls.length)%controls.length].focus?.();}},true);$('codex-btn').onclick=codex;$('export-btn').onclick=exportSave;$('import-btn').onclick=()=>$('import-save').click();$('import-save').onchange=e=>{const f=e.target.files[0];e.target.value='';importSave(f);};const toggleSfx=()=>{audioReady();soundEnabled=!soundEnabled;saveAudioPrefs();updateAudio();if(soundEnabled)playCue('buy');};
+function bind(){if($('daily-btn'))$('daily-btn').onclick=dailyMenu;window.addEventListener('resize',()=>{if(!$('modal-backdrop').hidden)refreshModalLayout();if(!$('drawer-backdrop').hidden)refreshDrawerLayout();refreshActivityLayout();});document.addEventListener('click',e=>{if(e.target.closest?.('[data-relic-book]'))relicBook();});$('mastery-btn').onclick=masteryBook;$('skills-btn').onclick=openSkillTree;if($('open-skill-tree-btn'))$('open-skill-tree-btn').onclick=openSkillTree;if($('ach-btn'))$('ach-btn').onclick=openAchievements;if($('hall-btn'))$('hall-btn').onclick=openHallOfFame;$('diary-btn').onclick=diary;$('story-btn').onclick=storyBook;$('start-story-btn').onclick=storyBook;$('start-cinema-btn').onclick=()=>openStoryCinema();$('cinema-prev').onclick=()=>stepStoryCinema(-1);$('cinema-next').onclick=()=>stepStoryCinema(1);$('cinema-skip').onclick=closeStoryCinema;document.addEventListener('keydown',e=>{if(!storyCinema)return;if(['ArrowRight','ArrowLeft','Escape'].includes(e.key)||([' ','Enter'].includes(e.key)&&e.target?.tagName!=='BUTTON')){e.preventDefault();e.stopImmediatePropagation();if(e.key==='Escape')closeStoryCinema();else if(e.key==='ArrowLeft')stepStoryCinema(-1);else stepStoryCinema(1);}else if(e.key==='Tab'){const controls=[$('cinema-prev'),$('cinema-next'),$('cinema-skip')].filter(b=>!b.disabled);if(!controls.length)return;const idx=controls.indexOf(document.activeElement);e.preventDefault();controls[(idx+(e.shiftKey?-1:1)+controls.length)%controls.length].focus?.();}},true);$('codex-btn').onclick=codex;$('export-btn').onclick=exportSave;$('import-btn').onclick=()=>$('import-save').click();$('import-save').onchange=e=>{const f=e.target.files[0];e.target.value='';importSave(f);};const toggleSfx=()=>{audioReady();soundEnabled=!soundEnabled;saveAudioPrefs();updateAudio();if(soundEnabled)playCue('buy');};
  const toggleMusic=()=>{audioReady();musicEnabled=!musicEnabled;saveAudioPrefs();clearTimeout(musicTimer);musicTimer=null;if(musicEnabled){musicBeat();scheduleMusicLoop();}updateAudio();};
  if($('sound-btn'))$('sound-btn').onclick=toggleSfx;
  if($('hud-sound-btn'))$('hud-sound-btn').onclick=toggleSfx;
@@ -2755,7 +3247,7 @@ function bind(){window.addEventListener('resize',()=>{if(!$('modal-backdrop').hi
  };
  const jump=sel=>document.querySelector(sel)?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
  if($('toggle-map-btn'))$('toggle-map-btn').onclick=()=>{const r=current();if(!r||r.phase==='battle')return;if(r.phase==='map'){uiSceneOverride=null;}else{uiSceneOverride=(document.body.dataset.scene==='map'?null:'map');}syncScene();};
- if($('toggle-bag-btn'))$('toggle-bag-btn').onclick=()=>{const r=current();if(!r||r.phase!=='map')return;uiSceneOverride=(document.body.dataset.scene==='room'?null:'room');syncScene();};
+ if($('toggle-bag-btn'))$('toggle-bag-btn').onclick=()=>{const r=current();if(!r||r.phase!=='map')return;clearMapChoice();uiSceneOverride=(document.body.dataset.scene==='room'?null:'room');syncScene();};
  document.querySelectorAll('[data-drawer]').forEach(b=>b.addEventListener('click',()=>openDrawer(b.dataset.drawer)));
  if($('drawer-close'))$('drawer-close').onclick=closeDrawer;
  if($('drawer-backdrop'))$('drawer-backdrop').addEventListener('click',e=>{if(e.target===$('drawer-backdrop'))closeDrawer();});
@@ -2766,5 +3258,6 @@ function bind(){window.addEventListener('resize',()=>{if(!$('modal-backdrop').hi
  $('nav-cult').onclick=()=>{setRightTab('dao');jump('.right-column');};
 
 }
-const fresh=!load();if(fresh){state.setupPending=true;state.meta={dao:0,atkBonus:0,hpBonus:0,skills:{},maxFloor:1,lastHeirloom:null,runs:0,best:0};newRun(true,'sword');}bind();render();showStartScreen();let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(!state.drag&&current())syncScene();},120);});
+const fresh=!load();if(fresh){state.setupPending=!DAILY_DATE;state.meta={dao:0,atkBonus:0,hpBonus:0,skills:{},maxFloor:1,lastHeirloom:null,runs:0,best:0};if(DAILY_DATE){dailyInitializing=true;nextDifficulty='normal';nextAscension=0;newRun(true,dailyHero(DAILY_DATE));dailyInitializing=false;}else newRun(true,'sword');}bind();render();showStartScreen();
+if(typeof window!=='undefined')window.DauThiengBeta={dailyDate:DAILY_DATE,dailyMenu,saveData:()=>{if(DAILY_DATE)return null;save();return JSON.parse(localStorage.getItem(NORMAL_STORE_KEY)||'null');},validate:d=>!d?.dailyDate&&validateSave(d),restore:d=>{if(DAILY_DATE||d?.dailyDate||!validateSave(d))return false;localStorage.setItem(NORMAL_STORE_KEY,JSON.stringify(d));location.reload();return true;},dailyResult:()=>DAILY_DATE?dailyResult():null};let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(!state.drag&&current())syncScene();},120);});
 })();

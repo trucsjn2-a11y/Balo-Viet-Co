@@ -21,6 +21,6 @@ function test(){
  newRun(true,'sword');const r=current();r.items=[{...makeItem('feng_sword'),x:0,y:0},{...makeItem('gather_jade'),x:1,y:0}];r.phase='battle';r.combat={fired:[r.items[0].uid],t:1,skills:[]};assert.equal(activeCombatLinks(r).length,1);assert(miniCombatLinks(r,9,6).includes('battle-link'));r.items[1].x=4;assert.equal(activeCombatLinks(r).length,0);
  r.combat.fired=[];assert.equal(miniCombatLinks(r,9,6),'');
  // Same enemy and aspect, long route has a bounded boost only on later bosses.
- r.region=4;r.nodes=makeMap(4);const long=createEnemy(r.nodes[10]);r.nodes=r.nodes.slice(0,11);delete r.nodes[0].longTrail;r.nodes[10].depth=10;const old=createEnemy(r.nodes[10]);assert(long.maxHp>old.maxHp&&long.atk>old.atk);assert(long.maxHp<=Math.ceil(old.maxHp*1.19)+1);
+ r.region=4;r.nodes=makeMap(4);const terrain=createEnemy(r.nodes[10]);r.nodes=r.nodes.slice(0,15);delete r.nodes[0].terrainTrail;const long=createEnemy(r.nodes[10]);assert(terrain.maxHp>long.maxHp&&terrain.atk>long.atk);assert(terrain.maxHp<=Math.ceil(long.maxHp*1.12)+1);assert(terrain.atk<=Math.ceil(long.atk*1.08)+1);r.nodes=r.nodes.slice(0,11);delete r.nodes[0].longTrail;r.nodes[10].depth=10;const old=createEnemy(r.nodes[10]);assert(long.maxHp>old.maxHp&&long.atk>old.atk);assert(long.maxHp<=Math.ceil(old.maxHp*1.19)+1);
  console.log('OK real page controls, mobile tabs, resizing, active combat links and bounded late boss scaling');
 }

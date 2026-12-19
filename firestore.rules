@@ -1,0 +1,41 @@
+rules_version = '2';
+service cloud.firestore {
+ match /databases/{database}/documents {
+   function signed() { return request.auth != null; }
+   function owner(uid) { return signed() && request.auth.uid == uid; }
+   function saveShape(d) {
+     return d.keys().hasAll(['revision','payload','updatedAt'])
+       && d.keys().hasOnly(['revision','payload','updatedAt'])
+       && d.revision is int && d.revision >= 1
+       && d.payload is string && d.payload.size() <= 800000
+       && d.updatedAt == request.time;
+   }
+   match /dauThiengSaves/{uid} {
+     allow get: if owner(uid);
+     allow create: if owner(uid) && saveShape(request.resource.data)
+       && request.resource.data.revision == 1;
+     allow update: if owner(uid) && saveShape(request.resource.data)
+       && request.resource.data.revision == resource.data.revision + 1;
+     allow list, delete: if false;
+   }
+   function scoreShape(d) {
+     return d.keys().hasAll(['nickname','hero','cleared','steps','score','createdAt'])
+       && d.keys().hasOnly(['nickname','hero','cleared','steps','score','createdAt'])
+       && d.nickname is string && d.nickname.size() >= 2 && d.nickname.size() <= 24
+       && !d.nickname.matches('.*@.*')
+       && d.hero in ['sword','fire','alchemy','guard','ice','talisman']
+       && d.cleared is int && d.cleared >= 0 && d.cleared <= 4
+       && d.steps is int && d.steps >= d.cleared * 7 && d.steps <= 28
+       && d.steps <= d.cleared * 7 + 6
+       && d.score is int && d.score == d.cleared * 100 + d.steps
+       && d.createdAt == request.time;
+   }
+   match /dauThiengDaily/{day}/scores/{uid} {
+     allow get: if signed();
+     allow list: if signed() && request.query.limit <= 100;
+     allow create: if owner(uid) && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && scoreShape(request.resource.data);
+     allow update, delete: if false;
+   }
+   // Không cấp quyền khác. Nếu dự án dùng chung, hợp nhất các match cần thiết với rules đang có.
+ }
+}
