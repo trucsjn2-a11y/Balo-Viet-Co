@@ -1,0 +1,5 @@
+9 bộ kiểm thử cục bộ đã pass: inspector, UI DOM PC/mobile, reserve, v64, v77, v80, daily, firebase-ui, update.
+- Kiểm thử mô phỏng: tạo tài khoản chưa xác minh + xác nhận mật khẩu, đăng nhập, đặt lại mật khẩu, Google, lưu/tải, tranh chấp revision, đăng xuất, góp ý Firebase, gửi điểm và chống gửi trùng.
+- Kiểm thử update: phiên bản bằng nhau, index mới chưa triển khai, cache no-store, từ chối reload khi save gate không qua, giữ URL query, hoãn 10 phút, offline.
+- Dữ liệu: 400 map kiểm thử độ nguy hiểm/boss; 500 campaign kiểm thử sinh map, 10 vùng, encounter và continuity; không đồng nghĩa 500 lần chơi full bằng người thật.
+- Chưa kiểm thử trình duyệt thật, Firebase thực tế và Firestore Rules bằng emulator.

@@ -1,7 +1,7 @@
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
-   function signed() { return request.auth != null && request.auth.token.email_verified == true; }
+   function signed() { return request.auth != null; }
    function owner(uid) { return signed() && request.auth.uid == uid; }
    function saveShape(d) {
      return d.keys().hasAll(['revision','payload','updatedAt'])
@@ -35,6 +35,23 @@ service cloud.firestore {
      allow list: if signed() && request.query.limit <= 100;
      allow create: if owner(uid) && day.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}') && scoreShape(request.resource.data);
      allow update, delete: if false;
+   }
+   // Góp ý riêng tư: chỉ tài khoản đang đăng nhập ghi vào đúng UID.
+   // Mỗi nhóm giữ một bản mới nhất, tránh tạo danh sách văn bản không giới hạn.
+   match /dauThiengFeedback/{uid}/reports/{category} {
+     function feedbackShape(d) {
+       return category in ['bug','balance','interface','other']
+         && d.keys().hasOnly(['category','replay','message','build','createdAt'])
+         && d.keys().hasAll(['category','replay','message','build','createdAt'])
+         && d.category == category && d.replay in ['yes','no','unsure']
+         && d.message is string && d.message.size() >= 10 && d.message.size() <= 1500
+         && d.build is int && d.build >= 806 && d.build <= 999999
+         && d.createdAt == request.time;
+     }
+     allow create: if owner(uid) && feedbackShape(request.resource.data);
+     allow update: if owner(uid) && feedbackShape(request.resource.data)
+       && request.time >= resource.data.createdAt + duration.value(10, 'm');
+     allow read, delete: if false;
    }
    // Không cấp quyền khác. Nếu dự án dùng chung, hợp nhất các match cần thiết với rules đang có.
  }

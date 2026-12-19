@@ -1,0 +1,13 @@
+DẤU THIÊNG v8.0.6 – PUBLIC BETA
+Bản vá tích lũy từ v8.0.5 (gồm giao diện hành trang v8.0.4). Không thay đổi logic cân bằng, không thay đổi ảnh/âm thanh.
+1. GitHub Pages: trong repo Balo-Viet-Co, ghi đè index.html, Assets/game.js, Assets/online.js, Assets/style.css, Assets/update.js và đặt version.json ngay cạnh index.html. Không xóa Assets hay manifest.json đang có. Cùng một commit, đợi Actions/Pages xanh. Nếu đang ở v8.0.1 hoặc cũ hơn, mở URL https://trucsjn2-a11y.github.io/Balo-Viet-Co/?v=806 một lần. Từ bản 8.0.5 trở đi game có kiểm tra cập nhật; bản 8.0.6 xác nhận index mới đã có trước khi mời tải lại. Các bản tiếp theo cần tăng data-dt-build trong index, query CSS/JS, version.json và số build trong update.js. Không xóa localStorage/cache dữ liệu website để tránh mất bản lưu.
+2. Firebase: Authentication > Sign-in method: bật Google và Email/Password, không cần Email link. Firestore > Rules: nếu dự án chỉ dùng Dấu Thiêng, thay Rules bằng nội dung firestore.rules rồi Publish. Nếu dự án dùng chung, hợp nhất các match, không xóa luật các ứng dụng khác. Bản mới bỏ email_verified nhưng vẫn xác thực UID, giới hạn shape dữ liệu, giữ revision chống ghi đè.
+3. Góp ý & báo lỗi: người chơi đăng nhập gửi qua game. Mở Firestore Data > dauThiengFeedback > [UID] > reports để đọc. Đọc riêng trong console; khách/players không được đọc. Mỗi nhóm giữ bản mới nhất của tài khoản, gửi lại sau tối thiểu 10 phút. Người chưa đăng nhập/offline có thể tải .txt rồi gửi thủ công. Không yêu cầu form/web thứ hai.
+4. Kiểm tra trước khi chia sẻ public:
+- vào URL mới, menu v8.0.6, thấy cả Google và Gmail + mật khẩu.
+- đăng ký Gmail thử nghiệm của bạn, không cần xác minh; đăng xuất và đăng nhập lại, quên mật khẩu.
+- lưu lên mây, vào trình duyệt/thiết bị khác cùng tài khoản tải bản lưu (cẩn thận xác nhận ghi đè); thử tài khoản khác không thấy bản lưu kia.
+- gửi góp ý, đọc trong Console, thử gửi lại ngay (bị chặn), thử tài khoản thứ hai.
+- thử mobile, kéo đồ, ghép đồ, đánh boss, thắng/thua, xuất và nạp bản lưu.
+- chia sẻ URL công khai khi Pages báo deploy thành công. Nhãn Public Beta; bảng xếp hạng chỉ do client gửi, chưa chống gian lận thực sự.
+5. Lưu ý: không xác minh Gmail đồng nghĩa không chắc người đăng ký sở hữu email đó. Không bao giờ dùng mật khẩu Gmail thật. Quên mật khẩu vẫn cần truy cập hộp thư của địa chỉ đã đăng ký. Không tự ghi đè cloud save; người chơi xác nhận lưu/tải bằng nút riêng. Chưa triển khai live và chưa chạy Firebase Emulator; cần chủ game thực hiện các bước trên.
